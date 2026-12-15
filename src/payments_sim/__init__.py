@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from payments-sim!")
+"""Synthetic Indian digital payments generator (UPI + cards)."""

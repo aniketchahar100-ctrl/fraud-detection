@@ -1,0 +1,48 @@
+# All simulation settings live here. The Python code contains no magic numbers.
+# Change a number here, re-run `make data`, and the whole dataset changes.
+
+seed: 42                      # same seed -> identical data every run
+
+# ---- size & time window
+start_date: 2026-12-01        # a Tuesday
+num_days: 7
+payments_per_day: 1000        # an average day; weekday_factor adjusts it
+num_customers: 2000
+num_merchants: 40
+
+# ---- calendar patterns (relative weights, not counts)
+weekday_factor: [0.95, 0.95, 0.97, 1.00, 1.05, 1.15, 1.05]   # Mon ... Sun
+hour_weights: [
+  1.0, 0.5, 0.3, 0.2, 0.2, 0.4,     # 00-05 night: almost nobody pays
+  1.0, 2.5, 4.0, 5.0, 5.5, 6.0,     # 06-11 morning: commute, office, groceries
+  6.5, 6.0, 5.5, 5.0, 5.0, 5.5,     # 12-17 lunch peak, quieter afternoon
+  6.5, 7.5, 8.0, 7.0, 5.0, 2.5,     # 18-23 evening rush
+]
+
+# ---- customers
+cities: [Mumbai, Delhi, Bengaluru, Hyderabad, Chennai, Pune, Kolkata, Jaipur]
+bank_share: {SBI: 0.30, HDFC: 0.15, ICICI: 0.12, Axis: 0.08, Other: 0.35}
+activity_pareto_alpha: 1.5    # lower = more extreme heavy users
+activity_cap: 10              # no single customer more than 10x a light user
+
+# ---- payment methods & outcomes
+payment_method_mix: {UPI: 0.80, CARD: 0.20}
+success_rate: {UPI: 0.91, CARD: 0.86}
+failure_reasons:              # reason: share among that method's failures
+  UPI:
+    Insufficient funds: 0.40
+    Wrong UPI PIN: 0.30
+    Collect request expired: 0.15
+    Bank timeout: 0.15
+  CARD:
+    OTP not completed: 0.50
+    Insufficient funds: 0.25
+    Do not honour: 0.15
+    Expired card: 0.10
+
+# ---- merchant categories: typical (median) amount in rupees, and spread
+category_price:
+  Groceries: {median: 400, spread: 0.7}
+  Electronics: {median: 2500, spread: 1.1}   # mostly accessories, rare laptops
+  Fashion: {median: 900, spread: 0.7}
+  Entertainment: {median: 350, spread: 0.5}

@@ -1,0 +1,52 @@
+"""Payments: who paid whom, how much, when, and did it work."""
+
+import math
+from datetime import datetime, timedelta
+
+import pandas as pd
+
+from .config import weighted_pick
+
+
+def make_payments(cfg: dict, rng, customers: pd.DataFrame, merchants: pd.DataFrame) -> pd.DataFrame:
+    customer_rows = customers.to_dict("records")
+    merchant_rows = merchants.to_dict("records")
+    activity = customers["activity"].tolist()
+    start = datetime.combine(cfg["start_date"], datetime.min.time())
+
+    rows = []
+    for d in range(cfg["num_days"]):
+        day = start + timedelta(days=d)
+        n_payments = round(cfg["payments_per_day"] * cfg["weekday_factor"][day.weekday()])
+
+        for _ in range(n_payments):
+            customer = rng.choices(customer_rows, weights=activity)[0]   # heavy users picked more
+            merchant = rng.choice(merchant_rows)
+            method = customer["payment_method"]
+
+            price = cfg["category_price"][merchant["merchant_category"]]
+            amount_rupees = max(1, round(rng.lognormvariate(math.log(price["median"]), price["spread"])))
+
+            if rng.random() < cfg["success_rate"][method]:
+                status, failure_reason = "SUCCESS", None
+            else:
+                status = "FAILED"
+                failure_reason = weighted_pick(rng, cfg["failure_reasons"][method])
+
+            hour = rng.choices(range(24), weights=cfg["hour_weights"])[0]
+            created_at = day + timedelta(hours=hour, minutes=rng.randint(0, 59), seconds=rng.randint(0, 59))
+
+            rows.append({
+                "created_at": created_at,
+                "customer_id": customer["customer_id"],
+                "merchant_id": merchant["merchant_id"],
+                "payment_method": method,
+                "amount_paise": amount_rupees * 100,    # money as whole paise, never decimals
+                "status": status,
+                "failure_reason": failure_reason,
+            })
+
+    df = pd.DataFrame(rows).sort_values("created_at", ignore_index=True)
+    # IDs handed out in time order, like a real system
+    df.insert(0, "txn_id", [f"pay_{i:07d}" for i in range(len(df))])
+    return df

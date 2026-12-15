@@ -1,17 +1,23 @@
 [project]
 name = "payments-sim"
 version = "0.1.0"
-description = "Add your description here"
+description = "Synthetic Indian digital payments generator (UPI + cards)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "faker>=40.69.0",
     "pandas>=3.1.2",
+    "pyyaml>=6.0.5",
 ]
 
 [project.scripts]
-payments-sim = "payments_sim:main"
+payments-sim = "payments_sim.generate:main"
 
 [build-system]
 requires = ["uv_build>=0.11.26,<0.12.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

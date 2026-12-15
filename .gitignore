@@ -8,3 +8,9 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Generated data: rebuilt from config + seed, never committed
+data/
+
+# Mac
+.DS_Store

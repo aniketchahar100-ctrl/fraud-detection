@@ -1,0 +1,57 @@
+"""Entry point: `uv run payments-sim` (or `make data`).
+
+Builds customers, merchants and payments from config/settings.yaml,
+saves them to data/, and prints a short health check.
+"""
+
+import random
+from pathlib import Path
+
+import pandas as pd
+from faker import Faker
+
+from .config import load_config
+from .customers import make_customers
+from .merchants import make_merchants
+from .payments import make_payments
+
+
+def generate(cfg: dict) -> dict[str, pd.DataFrame]:
+    """Pure function: config in, tables out. No files touched -> easy to test."""
+    rng = random.Random(cfg["seed"])   # our own seeded random generator
+    Faker.seed(cfg["seed"])
+    fake = Faker("en_IN")
+
+    customers = make_customers(cfg, rng, fake)
+    merchants = make_merchants(cfg, rng, fake)
+    payments = make_payments(cfg, rng, customers, merchants)
+    return {"customers": customers, "merchants": merchants, "payments": payments}
+
+
+def save(tables: dict[str, pd.DataFrame], out_dir: str | Path = "data") -> None:
+    out = Path(out_dir)
+    out.mkdir(exist_ok=True)
+    for name, df in tables.items():
+        df.to_csv(out / f"{name}.csv", index=False)
+        print(f"saved {out / f'{name}.csv'}  ({len(df):,} rows)")
+
+
+def health_check(tables: dict[str, pd.DataFrame]) -> None:
+    p = tables["payments"]
+    print(f"\npayments: {len(p):,}  from {p['created_at'].min()} to {p['created_at'].max()}")
+    print("success rate by method:")
+    print(p.groupby("payment_method")["status"].apply(lambda s: round((s == "SUCCESS").mean(), 3)))
+    per_customer = p["customer_id"].value_counts()
+    top_10pct = per_customer.head(len(tables["customers"]) // 10).sum()
+    print(f"top 10% of customers made {top_10pct / len(p):.0%} of payments")
+
+
+def main() -> None:
+    cfg = load_config()
+    tables = generate(cfg)
+    save(tables)
+    health_check(tables)
+
+
+if __name__ == "__main__":
+    main()
