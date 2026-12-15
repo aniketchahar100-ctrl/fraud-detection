@@ -1,3 +1,4 @@
+import math
 import random
 from datetime import datetime
 
@@ -7,18 +8,18 @@ from faker import Faker
 random.seed(42)          
 Faker.seed(42)
 fake = Faker("en_IN")    
-CATEGORY_PRICE_RANGE = {          
-    "Groceries": (100, 3000),
-    "Electronics": (500, 80000),
-    "Fashion": (300, 5000),
-    "Entertainment": (100, 1500),
+CATEGORY_PRICE = {       
+    "Groceries": (400, 0.7),
+    "Electronics": (2500, 1.1),     
+    "Fashion": (900, 0.7),
+    "Entertainment": (350, 0.5),
 }
 
 rows = []
 for i in range(1000):
-    category = random.choice(list(CATEGORY_PRICE_RANGE))
-    low, high = CATEGORY_PRICE_RANGE[category]
-    amount_rupees = random.randint(low, high)
+    category = random.choice(list(CATEGORY_PRICE))
+    median, spread = CATEGORY_PRICE[category]
+    amount_rupees = max(1, round(random.lognormvariate(math.log(median), spread)))
     
     status = "SUCCESS" if random.random() < 0.9 else "FAILED"
 
@@ -42,3 +43,4 @@ print(df)
 print("Success rate:", (df["status"] == "SUCCESS").mean())
 print(df["failure_reason"].value_counts()) 
 print(df.groupby("merchant_category")["amount_paise"].agg(["min", "median", "max"]) / 100)
+print(df.groupby("merchant_category")["amount_paise"].agg(["min", "median", "mean", "max"]) / 100)
