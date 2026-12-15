@@ -7,11 +7,18 @@ from faker import Faker
 random.seed(42)          
 Faker.seed(42)
 fake = Faker("en_IN")    
+CATEGORY_PRICE_RANGE = {          
+    "Groceries": (100, 3000),
+    "Electronics": (500, 80000),
+    "Fashion": (300, 5000),
+    "Entertainment": (100, 1500),
+}
 
 rows = []
 for i in range(1000):
-    amount_rupees = random.choice([49, 99, 249, 499, 1200, 3500])
-
+    category = random.choice(list(CATEGORY_PRICE_RANGE))
+    low, high = CATEGORY_PRICE_RANGE[category]
+    amount_rupees = random.randint(low, high)
     
     status = "SUCCESS" if random.random() < 0.9 else "FAILED"
 
@@ -24,7 +31,7 @@ for i in range(1000):
         "txn_id": f"pay_{i:06d}",
         "created_at": fake.date_time_between(start_date=datetime(2026, 12, 1), end_date=datetime(2026, 12, 2)),
         "customer_name": fake.name(),
-        "merchant_category": random.choice(["Electronics", "Fashion", "Groceries", "Entertainment"]),   
+        "merchant_category": category,
         "amount_paise": amount_rupees * 100,
         "status": status,
         "failure_reason": failure_reason,
@@ -34,3 +41,4 @@ df = pd.DataFrame(rows)
 print(df)
 print("Success rate:", (df["status"] == "SUCCESS").mean())
 print(df["failure_reason"].value_counts()) 
+print(df.groupby("merchant_category")["amount_paise"].agg(["min", "median", "max"]) / 100)
