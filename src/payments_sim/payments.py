@@ -49,4 +49,18 @@ def make_payments(cfg: dict, rng, customers: pd.DataFrame, merchants: pd.DataFra
     df = pd.DataFrame(rows).sort_values("created_at", ignore_index=True)
     # IDs handed out in time order, like a real system
     df.insert(0, "txn_id", [f"pay_{i:07d}" for i in range(len(df))])
+    df.insert(1, "rrn", [make_rrn(ts, i) for i, ts in enumerate(df["created_at"])])
     return df
+
+
+def make_rrn(ts: datetime, counter: int) -> str:
+    """12-digit Retrieval Reference Number, shared by us AND the bank.
+
+    Common format: Y DDD HH NNNNNN
+      Y      last digit of the year      (2026 -> 6)
+      DDD    day of the year             (1 Dec -> 335)
+      HH     hour                        (19)
+      NNNNNN running counter, so every RRN is unique
+    Always a STRING: as a number, leading zeros would be lost.
+    """
+    return f"{ts.year % 10}{ts.timetuple().tm_yday:03d}{ts.hour:02d}{counter % 1_000_000:06d}"

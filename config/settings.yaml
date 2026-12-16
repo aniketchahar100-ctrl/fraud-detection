@@ -46,3 +46,18 @@ category_price:
   Electronics: {median: 2500, spread: 1.1}   # mostly accessories, rare laptops
   Fashion: {median: 900, spread: 0.7}
   Entertainment: {median: 350, spread: 0.5}
+
+# ---- bank fees deducted in the settlement file
+fees:
+  gst_rate: 0.18             # 18% GST on the fee (not on the payment)
+  upi_free_up_to: 2000       # rupees: UPI payments up to ₹2,000 have no fee
+  upi_mdr: 0.004             # 0.4% above ₹2,000 (rule since 15-Oct-2026)
+  upi_mdr_cap: 300           # rupees: fee never more than ₹300
+  card_mdr: 0.018            # cards: 1.8% (typical credit-card rate)
+
+# ---- when the bank pays us
+settlement:
+  lag_days: {UPI: 1, CARD: 2}        # banking days after the payment (T+1 / T+2)
+  closed_weekdays: [6]               # 6 = Sunday (0 = Monday)
+  second_fourth_saturday_closed: true
+  bank_holidays: [2026-12-25]        # Christmas

@@ -14,6 +14,7 @@ from .config import load_config
 from .customers import make_customers
 from .merchants import make_merchants
 from .payments import make_payments
+from .settlement import make_settlement, save_bank_files
 
 
 def generate(cfg: dict) -> dict[str, pd.DataFrame]:
@@ -25,15 +26,20 @@ def generate(cfg: dict) -> dict[str, pd.DataFrame]:
     customers = make_customers(cfg, rng, fake)
     merchants = make_merchants(cfg, rng, fake)
     payments = make_payments(cfg, rng, customers, merchants)
-    return {"customers": customers, "merchants": merchants, "payments": payments}
+    settlement = make_settlement(cfg, payments)
+    return {"customers": customers, "merchants": merchants, "payments": payments,
+            "settlement": settlement}
 
 
 def save(tables: dict[str, pd.DataFrame], out_dir: str | Path = "data") -> None:
     out = Path(out_dir)
     out.mkdir(exist_ok=True)
-    for name, df in tables.items():
+    for name in ["customers", "merchants", "payments"]:        # OUR records
+        df = tables[name]
         df.to_csv(out / f"{name}.csv", index=False)
         print(f"saved {out / f'{name}.csv'}  ({len(df):,} rows)")
+    n_files = save_bank_files(tables["settlement"], out / "bank")  # the BANK's records
+    print(f"saved {n_files} bank settlement files in {out / 'bank'}/")
 
 
 def health_check(tables: dict[str, pd.DataFrame]) -> None:
@@ -44,6 +50,11 @@ def health_check(tables: dict[str, pd.DataFrame]) -> None:
     per_customer = p["customer_id"].value_counts()
     top_10pct = per_customer.head(len(tables["customers"]) // 10).sum()
     print(f"top 10% of customers made {top_10pct / len(p):.0%} of payments")
+
+    s = tables["settlement"]
+    print(f"\nbank settled {len(s):,} payments: gross ₹{s['gross_paise'].sum() / 100:,.2f}, "
+          f"fees ₹{(s['mdr_paise'] + s['gst_paise']).sum() / 100:,.2f}, "
+          f"net ₹{s['net_paise'].sum() / 100:,.2f}")
 
 
 def main() -> None:
