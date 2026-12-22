@@ -44,10 +44,16 @@ def make_payments(cfg: dict, rng, customers: pd.DataFrame, merchants: pd.DataFra
                 "amount_paise": amount_rupees * 100,    # money as whole paise, never decimals
                 "status": status,
                 "failure_reason": failure_reason,
+                "device_id": customer["device_id"],     # their usual phone
+                "city": customer["home_city"],          # where the payment was made from
             })
 
-    df = pd.DataFrame(rows).sort_values("created_at", ignore_index=True)
-    # IDs handed out in time order, like a real system
+    return pd.DataFrame(rows)       # no IDs yet: fraud may still add or move payments
+
+
+def assign_ids(df: pd.DataFrame) -> pd.DataFrame:
+    """Sort by time, then hand out IDs in that order, like a real system."""
+    df = df.sort_values("created_at", ignore_index=True)
     df.insert(0, "txn_id", [f"pay_{i:07d}" for i in range(len(df))])
     df.insert(1, "rrn", [make_rrn(ts, i) for i, ts in enumerate(df["created_at"])])
     return df

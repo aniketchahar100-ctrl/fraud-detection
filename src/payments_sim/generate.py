@@ -13,8 +13,9 @@ from faker import Faker
 from .breaks import inject_breaks
 from .config import load_config
 from .customers import make_customers
+from .fraud import inject_fraud, peel_off_labels
 from .merchants import make_merchants
-from .payments import make_payments
+from .payments import assign_ids, make_payments
 from .settlement import make_settlement, save_bank_files
 
 
@@ -27,11 +28,15 @@ def generate(cfg: dict) -> dict[str, pd.DataFrame]:
     customers = make_customers(cfg, rng, fake)
     merchants = make_merchants(cfg, rng, fake)
     payments = make_payments(cfg, rng, customers, merchants)
+    payments = inject_fraud(cfg, rng, payments, customers, merchants)   # adds hidden stickers
+    payments = assign_ids(payments)                                     # sort by time, then IDs
+    payments, fraud_answer_key = peel_off_labels(payments)              # stickers -> answer key
     correct_bank_file = make_settlement(cfg, payments)
     settlement, recon_answer_key = inject_breaks(cfg, rng, correct_bank_file, payments)
     return {"customers": customers, "merchants": merchants, "payments": payments,
             "settlement": settlement,                # what the bank SENDS us (with mistakes)
-            "recon_answer_key": recon_answer_key}    # the planted mistakes (for grading only)
+            "recon_answer_key": recon_answer_key,    # the planted mistakes (for grading only)
+            "fraud_answer_key": fraud_answer_key}    # the planted fraud (for grading only)
 
 
 def save(tables: dict[str, pd.DataFrame], out_dir: str | Path = "data") -> None:
@@ -48,6 +53,8 @@ def save(tables: dict[str, pd.DataFrame], out_dir: str | Path = "data") -> None:
     key_dir.mkdir(exist_ok=True)
     tables["recon_answer_key"].to_csv(key_dir / "recon_breaks.csv", index=False)
     print(f"saved {key_dir / 'recon_breaks.csv'}  ({len(tables['recon_answer_key'])} planted mistakes)")
+    tables["fraud_answer_key"].to_csv(key_dir / "fraud_labels.csv", index=False)
+    print(f"saved {key_dir / 'fraud_labels.csv'}  ({len(tables['fraud_answer_key'])} labelled payments)")
 
 
 def health_check(tables: dict[str, pd.DataFrame]) -> None:
@@ -65,6 +72,12 @@ def health_check(tables: dict[str, pd.DataFrame]) -> None:
           f"net ₹{s['net_paise'].sum() / 100:,.2f}")
     print("planted recon breaks:")
     print(tables["recon_answer_key"]["break_type"].value_counts().to_string())
+
+    f = tables["fraud_answer_key"]
+    n_fraud = (f["label"] == "FRAUD").sum()
+    print(f"\nplanted fraud: {n_fraud} payments ({n_fraud / len(p):.2%} of all), plus "
+          f"{(f['label'] == 'LOOKALIKE').sum()} innocent look-alikes")
+    print(f.groupby(["label", "pattern"]).size().to_string())
 
 
 def main() -> None:
