@@ -58,24 +58,27 @@ def bank_fee_paise(amount_paise: int, method: str, cfg: dict) -> tuple[int, int]
 
 
 # ---------------------------------------------------------------- the file
-def make_settlement(cfg: dict, payments: pd.DataFrame) -> pd.DataFrame:
-    rows = []
-    successful = payments[payments["status"] == "SUCCESS"]       # failed = no money moved
+def settlement_row(p: dict, cfg: dict) -> dict:
+    """One line of the bank file for one payment."""
+    mdr, gst = bank_fee_paise(p["amount_paise"], p["payment_method"], cfg)
+    lag = cfg["settlement"]["lag_days"][p["payment_method"]]
+    return {
+        "settlement_date": add_banking_days(p["created_at"].date(), lag, cfg),
+        "rrn": p["rrn"],
+        "merchant_id": p["merchant_id"],
+        "txn_datetime": p["created_at"],
+        "channel": p["payment_method"],
+        "gross_paise": p["amount_paise"],
+        "mdr_paise": mdr,
+        "gst_paise": gst,
+        "net_paise": p["amount_paise"] - mdr - gst,           # what actually lands in our account
+    }
 
-    for p in successful.to_dict("records"):
-        mdr, gst = bank_fee_paise(p["amount_paise"], p["payment_method"], cfg)
-        lag = cfg["settlement"]["lag_days"][p["payment_method"]]
-        rows.append({
-            "settlement_date": add_banking_days(p["created_at"].date(), lag, cfg),
-            "rrn": p["rrn"],
-            "merchant_id": p["merchant_id"],
-            "txn_datetime": p["created_at"],
-            "channel": p["payment_method"],
-            "gross_paise": p["amount_paise"],
-            "mdr_paise": mdr,
-            "gst_paise": gst,
-            "net_paise": p["amount_paise"] - mdr - gst,           # what actually lands in our account
-        })
+
+def make_settlement(cfg: dict, payments: pd.DataFrame) -> pd.DataFrame:
+    """The CORRECT bank file: every successful payment, paid on time, right fee."""
+    successful = payments[payments["status"] == "SUCCESS"]       # failed = no money moved
+    rows = [settlement_row(p, cfg) for p in successful.to_dict("records")]
     return pd.DataFrame(rows).sort_values(["settlement_date", "txn_datetime"], ignore_index=True)
 
 

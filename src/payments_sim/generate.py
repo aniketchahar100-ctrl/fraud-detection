@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 from faker import Faker
 
+from .breaks import inject_breaks
 from .config import load_config
 from .customers import make_customers
 from .merchants import make_merchants
@@ -26,9 +27,11 @@ def generate(cfg: dict) -> dict[str, pd.DataFrame]:
     customers = make_customers(cfg, rng, fake)
     merchants = make_merchants(cfg, rng, fake)
     payments = make_payments(cfg, rng, customers, merchants)
-    settlement = make_settlement(cfg, payments)
+    correct_bank_file = make_settlement(cfg, payments)
+    settlement, recon_answer_key = inject_breaks(cfg, rng, correct_bank_file, payments)
     return {"customers": customers, "merchants": merchants, "payments": payments,
-            "settlement": settlement}
+            "settlement": settlement,                # what the bank SENDS us (with mistakes)
+            "recon_answer_key": recon_answer_key}    # the planted mistakes (for grading only)
 
 
 def save(tables: dict[str, pd.DataFrame], out_dir: str | Path = "data") -> None:
@@ -41,6 +44,11 @@ def save(tables: dict[str, pd.DataFrame], out_dir: str | Path = "data") -> None:
     n_files = save_bank_files(tables["settlement"], out / "bank")  # the BANK's records
     print(f"saved {n_files} bank settlement files in {out / 'bank'}/")
 
+    key_dir = out / "answer_key"                                     # NEVER read by the pipeline
+    key_dir.mkdir(exist_ok=True)
+    tables["recon_answer_key"].to_csv(key_dir / "recon_breaks.csv", index=False)
+    print(f"saved {key_dir / 'recon_breaks.csv'}  ({len(tables['recon_answer_key'])} planted mistakes)")
+
 
 def health_check(tables: dict[str, pd.DataFrame]) -> None:
     p = tables["payments"]
@@ -52,9 +60,11 @@ def health_check(tables: dict[str, pd.DataFrame]) -> None:
     print(f"top 10% of customers made {top_10pct / len(p):.0%} of payments")
 
     s = tables["settlement"]
-    print(f"\nbank settled {len(s):,} payments: gross ₹{s['gross_paise'].sum() / 100:,.2f}, "
+    print(f"\nbank file has {len(s):,} rows: gross ₹{s['gross_paise'].sum() / 100:,.2f}, "
           f"fees ₹{(s['mdr_paise'] + s['gst_paise']).sum() / 100:,.2f}, "
           f"net ₹{s['net_paise'].sum() / 100:,.2f}")
+    print("planted recon breaks:")
+    print(tables["recon_answer_key"]["break_type"].value_counts().to_string())
 
 
 def main() -> None:

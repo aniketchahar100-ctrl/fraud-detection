@@ -6,7 +6,7 @@ import pytest
 
 from payments_sim.config import load_config
 from payments_sim.generate import generate
-from payments_sim.settlement import add_banking_days, bank_fee_paise
+from payments_sim.settlement import add_banking_days, bank_fee_paise, make_settlement
 
 
 @pytest.fixture(scope="module")
@@ -20,10 +20,11 @@ def tables(cfg):
     return generate(small)
 
 
-def test_only_successful_payments_are_settled(tables):
-    p, s = tables["payments"], tables["settlement"]
+def test_correct_bank_file_has_only_successful_payments(cfg, tables):
+    p = tables["payments"]
+    correct = make_settlement(cfg, p)                 # before mistakes are planted
     ok_rrns = set(p.loc[p["status"] == "SUCCESS", "rrn"])
-    assert set(s["rrn"]) == ok_rrns
+    assert set(correct["rrn"]) == ok_rrns
 
 
 def test_rrns_are_unique_12_digit_strings(tables):

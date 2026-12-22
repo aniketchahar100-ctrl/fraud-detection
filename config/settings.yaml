@@ -61,3 +61,12 @@ settlement:
   closed_weekdays: [6]               # 6 = Sunday (0 = Monday)
   second_fourth_saturday_closed: true
   bank_holidays: [2026-12-25]        # Christmas
+
+# ---- recon breaks: mistakes planted in the bank file on purpose (share of settled payments)
+recon_breaks:
+  missing: 0.004            # bank never paid it
+  duplicate: 0.002          # bank listed the same payment twice
+  amount_mismatch: 0.003    # bank deducted the wrong fee
+  late: 0.005               # paid 1-3 banking days later than it should have
+  timeout_actually_paid: 0.30   # share of "Bank timeout" failures where the customer
+                                # WAS debited and the bank paid us anyway
