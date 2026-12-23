@@ -14,3 +14,6 @@ clean:
 
 ingest:
 	uv run python -m payments_sim.ingest
+
+ingest-day:
+	uv run python -m payments_sim.ingest --day $(DAY)

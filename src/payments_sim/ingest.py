@@ -1,45 +1,114 @@
-"""Step 2.1: load the CSV files into a DuckDB database, exactly as they are.
+"""Load the CSV files into DuckDB, exactly as they are (the RAW layer).
 
-Run with: make ingest   (or: uv run python -m payments_sim.ingest)
+Two kinds of source, loaded two different ways:
 
-This is the RAW layer: a faithful copy of what arrived, nothing fixed or
-cleaned. If something looks wrong later, we can always check what the
-file really said. Cleaning happens in later steps, never here.
+1. OUR records (customers, merchants, payments): a full snapshot from our own
+   system. Simply replaced on every run.
 
-The answer keys (data/answer_key/) are deliberately NOT loaded: the
-pipeline must never see them.
+2. The BANK's files: one new file arrives every banking day. A real pipeline
+   loads each file ONCE, the morning it arrives, and keeps a log so a re-run
+   never loads the same file twice (that would double-count money).
+
+Run:
+  make ingest                      -> our records + every bank file not loaded yet
+  make ingest-day DAY=2026-12-02   -> our records + only that day's bank file
+
+The answer keys (data/answer_key/) are deliberately NOT loaded.
 """
 
+import argparse
+from datetime import date
 from pathlib import Path
 
 import duckdb
 
-RAW_TABLES = {
-    # table name          SQL that reads the file(s)
+OUR_TABLES = {
     "raw_customers": "SELECT * FROM read_csv('{d}/customers.csv')",
     "raw_merchants": "SELECT * FROM read_csv('{d}/merchants.csv')",
     # rrn forced to text: as a number, any leading zeros would be lost
     "raw_payments": "SELECT * FROM read_csv('{d}/payments.csv', types = {{'rrn': 'VARCHAR'}})",
-    # ALL bank columns kept as text, exactly as the bank wrote them ("978.76", "02-12-2026"),
-    # plus the name of the file each row came from
-    "raw_bank_settlement": "SELECT * FROM read_csv('{d}/bank/*.csv', all_varchar = true, filename = true)",
 }
 
+SETUP_SQL = """
+-- Every bank column stays TEXT, exactly as the bank wrote it ("978.76", "02-12-2026").
+CREATE TABLE IF NOT EXISTS raw_bank_settlement (
+    SETTLEMENT_DATE VARCHAR, RRN VARCHAR, MERCHANT_ID VARCHAR, TXN_DATETIME VARCHAR,
+    CHANNEL VARCHAR, GROSS_AMT VARCHAR, MDR_AMT VARCHAR, GST_AMT VARCHAR, NET_AMT VARCHAR,
+    filename VARCHAR,          -- which file each row came from
+    loaded_at TIMESTAMP        -- when our pipeline loaded it
+);
 
-def load_raw(data_dir: str | Path = "data", db_path: str | Path = "data/payments.duckdb") -> dict[str, int]:
-    """Create (or replace) one raw table per source. Returns {table: row count}."""
-    con = duckdb.connect(str(db_path))
-    counts = {}
-    for table, select_sql in RAW_TABLES.items():
+-- One row per bank file ever loaded. The PRIMARY KEY makes a second entry impossible.
+CREATE TABLE IF NOT EXISTS load_log (
+    filename VARCHAR PRIMARY KEY,
+    rows_loaded INTEGER,
+    loaded_at TIMESTAMP
+);
+"""
+
+
+def load_our_records(con, data_dir) -> None:
+    """Replace our own three tables with the latest snapshot."""
+    for table, select_sql in OUR_TABLES.items():
         con.execute(f"CREATE OR REPLACE TABLE {table} AS " + select_sql.format(d=data_dir))
-        counts[table] = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def load_bank_file(con, path: Path) -> str:
+    """Load ONE bank file, unless it was loaded before. Returns what happened."""
+    if not path.exists():
+        return "no file"                                   # Sunday or bank holiday: nothing sent
+
+    already = con.execute("SELECT COUNT(*) FROM load_log WHERE filename = ?", [path.name]).fetchone()[0]
+    if already:
+        return "skipped (already loaded)"
+
+    # A TRANSACTION: both steps happen together, or neither does.
+    # If the job crashes halfway, we never end up with rows loaded but not logged.
+    con.execute("BEGIN TRANSACTION")
+    con.execute(
+        f"""INSERT INTO raw_bank_settlement BY NAME
+            SELECT *, current_timestamp AS loaded_at
+            FROM read_csv('{path}', all_varchar = true, filename = true)"""
+    )
+    n = con.execute("SELECT COUNT(*) FROM raw_bank_settlement WHERE filename = ?", [str(path)]).fetchone()[0]
+    con.execute("INSERT INTO load_log VALUES (?, ?, current_timestamp)", [path.name, n])
+    con.execute("COMMIT")
+    return f"loaded {n:,} rows"
+
+
+def bank_file_for(day: date, data_dir) -> Path:
+    return Path(data_dir) / "bank" / f"SETTLEMENT_{day:%Y%m%d}.csv"
+
+
+def load_raw(data_dir: str | Path = "data", db_path: str | Path = "data/payments.duckdb",
+             day: date | None = None) -> dict[str, int]:
+    """Our records + one day's bank file (if `day` is given) or every new bank file."""
+    con = duckdb.connect(str(db_path))
+    con.execute(SETUP_SQL)
+    load_our_records(con, data_dir)
+
+    if day is not None:
+        files = [bank_file_for(day, data_dir)]
+    else:
+        files = sorted((Path(data_dir) / "bank").glob("SETTLEMENT_*.csv"))   # oldest first
+
+    for path in files:
+        print(f"  {path.name:<28} {load_bank_file(con, path)}")
+
+    tables = [*OUR_TABLES, "raw_bank_settlement", "load_log"]
+    counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
     con.close()
     return counts
 
 
 def main() -> None:
-    counts = load_raw()
-    print("loaded into data/payments.duckdb:")
+    parser = argparse.ArgumentParser(description="Load data into data/payments.duckdb")
+    parser.add_argument("--day", type=date.fromisoformat, help="load only this day's bank file, e.g. 2026-12-02")
+    args = parser.parse_args()
+
+    print("bank files:")
+    counts = load_raw(day=args.day)
+    print("\ntables in data/payments.duckdb:")
     for table, n in counts.items():
         print(f"  {table:<22} {n:>6,} rows")
 

@@ -1,5 +1,7 @@
 """Checks that the raw load copies every file faithfully."""
 
+from datetime import date
+
 import duckdb
 import pytest
 
@@ -47,3 +49,46 @@ def test_bank_file_kept_exactly_as_sent(db):
 def test_answer_keys_are_not_loaded(db):
     tables = {r[0] for r in db["con"].execute("SHOW TABLES").fetchall()}
     assert not any("answer" in name or "label" in name or "break" in name for name in tables)
+
+
+# ---------------------------------------------------------------- Step 2.2: daily batch
+@pytest.fixture()
+def fresh(tmp_path):
+    """A small dataset on disk and an EMPTY database, for day-by-day loading."""
+    cfg = load_config()
+    cfg["num_days"], cfg["payments_per_day"] = 3, 1000
+    tables = generate(cfg)
+    save(tables, tmp_path)
+    return {"data": tmp_path, "db": tmp_path / "daily.duckdb", "tables": tables}
+
+
+def bank_rows(db_path):
+    con = duckdb.connect(str(db_path), read_only=True)
+    n = con.execute("SELECT COUNT(*) FROM raw_bank_settlement").fetchone()[0]
+    con.close()
+    return n
+
+
+def test_loading_the_same_day_twice_does_not_double_count(fresh):
+    day = date(2026, 12, 2)
+    first = load_raw(fresh["data"], fresh["db"], day=day)
+    second = load_raw(fresh["data"], fresh["db"], day=day)
+    assert first["raw_bank_settlement"] > 0
+    assert second["raw_bank_settlement"] == first["raw_bank_settlement"]   # nothing added
+    assert second["load_log"] == 1
+
+
+def test_a_day_without_a_file_is_not_an_error(fresh):
+    counts = load_raw(fresh["data"], fresh["db"], day=date(2026, 12, 6))   # Sunday: no file
+    assert counts["raw_bank_settlement"] == 0
+    assert counts["load_log"] == 0
+
+
+def test_day_by_day_equals_loading_everything(fresh):
+    files = sorted((fresh["data"] / "bank").glob("SETTLEMENT_*.csv"))
+    for f in files:                                                         # one "morning" at a time
+        load_raw(fresh["data"], fresh["db"], day=date(int(f.stem[11:15]), int(f.stem[15:17]), int(f.stem[17:19])))
+    assert bank_rows(fresh["db"]) == len(fresh["tables"]["settlement"])
+    full = load_raw(fresh["data"], fresh["db"])                             # catch-up run: nothing new
+    assert full["raw_bank_settlement"] == len(fresh["tables"]["settlement"])
+    assert full["load_log"] == len(files)

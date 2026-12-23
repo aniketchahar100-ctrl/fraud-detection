@@ -23,4 +23,3 @@ SELECT filename, COUNT(*) AS rows_in_file
 FROM raw_bank_settlement
 GROUP BY filename
 ORDER BY filename;
-
