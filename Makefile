@@ -11,3 +11,6 @@ test:
 
 clean:
 	rm -rf data .pytest_cache
+
+ingest:
+	uv run python -m payments_sim.ingest

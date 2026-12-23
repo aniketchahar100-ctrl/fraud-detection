@@ -5,6 +5,7 @@ description = "Synthetic Indian digital payments generator (UPI + cards)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "duckdb>=2.0.1",
     "faker>=40.69.0",
     "pandas>=3.1.2",
     "pyyaml>=6.0.5",
