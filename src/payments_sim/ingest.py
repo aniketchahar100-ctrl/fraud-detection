@@ -9,6 +9,9 @@ Two kinds of source, loaded two different ways:
    loads each file ONCE, the morning it arrives, and keeps a log so a re-run
    never loads the same file twice (that would double-count money).
 
+After loading, the SQL files in sql/staging/ build clean views on top
+of the raw tables (the bank's text formats translated into ours).
+
 Run:
   make ingest                      -> our records + every bank file not loaded yet
   make ingest-day DAY=2026-12-02   -> our records + only that day's bank file
@@ -21,6 +24,8 @@ from datetime import date
 from pathlib import Path
 
 import duckdb
+
+STAGING_DIR = Path(__file__).resolve().parents[2] / "sql" / "staging"   # <project>/sql/staging
 
 OUR_TABLES = {
     "raw_customers": "SELECT * FROM read_csv('{d}/customers.csv')",
@@ -76,6 +81,12 @@ def load_bank_file(con, path: Path) -> str:
     return f"loaded {n:,} rows"
 
 
+def build_staging(con) -> None:
+    """Run every SQL file in sql/staging/: each one (re)creates a clean view."""
+    for sql_file in sorted(STAGING_DIR.glob("*.sql")):
+        con.execute(sql_file.read_text())
+
+
 def bank_file_for(day: date, data_dir) -> Path:
     return Path(data_dir) / "bank" / f"SETTLEMENT_{day:%Y%m%d}.csv"
 
@@ -95,7 +106,9 @@ def load_raw(data_dir: str | Path = "data", db_path: str | Path = "data/payments
     for path in files:
         print(f"  {path.name:<28} {load_bank_file(con, path)}")
 
-    tables = [*OUR_TABLES, "raw_bank_settlement", "load_log"]
+    build_staging(con)
+
+    tables = [*OUR_TABLES, "raw_bank_settlement", "load_log", "stg_bank_settlement"]
     counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
     con.close()
     return counts
