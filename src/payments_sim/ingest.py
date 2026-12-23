@@ -12,6 +12,11 @@ Two kinds of source, loaded two different ways:
 After loading, the SQL files in sql/staging/ build clean views on top
 of the raw tables (the bank's text formats translated into ours).
 
+Every bank file is CHECKED before it is loaded (the SQL rules in
+sql/checks/). A file that fails any check is rejected, written to
+quarantine_log with the reasons, and loaded later only once a corrected
+file arrives.
+
 Run:
   make ingest                      -> our records + every bank file not loaded yet
   make ingest-day DAY=2026-12-02   -> our records + only that day's bank file
@@ -25,7 +30,9 @@ from pathlib import Path
 
 import duckdb
 
-STAGING_DIR = Path(__file__).resolve().parents[2] / "sql" / "staging"   # <project>/sql/staging
+SQL_DIR = Path(__file__).resolve().parents[2] / "sql"     # <project>/sql
+STAGING_DIR = SQL_DIR / "staging"
+CHECKS_DIR = SQL_DIR / "checks"
 
 OUR_TABLES = {
     "raw_customers": "SELECT * FROM read_csv('{d}/customers.csv')",
@@ -49,6 +56,13 @@ CREATE TABLE IF NOT EXISTS load_log (
     rows_loaded INTEGER,
     loaded_at TIMESTAMP
 );
+
+-- Bank files that FAILED the quality checks: not loaded, waiting for a human.
+CREATE TABLE IF NOT EXISTS quarantine_log (
+    filename VARCHAR,
+    failed_checks VARCHAR,     -- e.g. "02_rrn_present (3 rows), 08_known_merchant (1 rows)"
+    checked_at TIMESTAMP
+);
 """
 
 
@@ -58,8 +72,18 @@ def load_our_records(con, data_dir) -> None:
         con.execute(f"CREATE OR REPLACE TABLE {table} AS " + select_sql.format(d=data_dir))
 
 
+def run_checks(con) -> list[str]:
+    """Run every check in sql/checks/ on the `incoming` table. Returns the ones that failed."""
+    failed = []
+    for check_file in sorted(CHECKS_DIR.glob("*.sql")):
+        bad_rows = con.execute(check_file.read_text()).fetchone()[0]
+        if bad_rows > 0:
+            failed.append(f"{check_file.stem} ({bad_rows} rows)")
+    return failed
+
+
 def load_bank_file(con, path: Path) -> str:
-    """Load ONE bank file, unless it was loaded before. Returns what happened."""
+    """Check ONE bank file, then load it, or reject it. Returns what happened."""
     if not path.exists():
         return "no file"                                   # Sunday or bank holiday: nothing sent
 
@@ -67,18 +91,30 @@ def load_bank_file(con, path: Path) -> str:
     if already:
         return "skipped (already loaded)"
 
+    # 1. Read the file into a temporary waiting area ("incoming"), NOT the real table yet.
+    try:
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE incoming AS
+                        SELECT * FROM read_csv('{path}', all_varchar = true, filename = true)""")
+        failed = run_checks(con)
+    except duckdb.Error as e:                              # file so broken it can't even be read
+        failed = [f"unreadable file: {str(e).splitlines()[0]}"]
+
+    # 2. Any check failed -> reject: record why, load nothing.
+    if failed:
+        con.execute("INSERT INTO quarantine_log VALUES (?, ?, current_timestamp)",
+                    [path.name, ", ".join(failed)])
+        return "REJECTED: " + ", ".join(failed)
+
+    # 3. All checks passed -> move it into the real table.
     # A TRANSACTION: both steps happen together, or neither does.
     # If the job crashes halfway, we never end up with rows loaded but not logged.
     con.execute("BEGIN TRANSACTION")
-    con.execute(
-        f"""INSERT INTO raw_bank_settlement BY NAME
-            SELECT *, current_timestamp AS loaded_at
-            FROM read_csv('{path}', all_varchar = true, filename = true)"""
-    )
-    n = con.execute("SELECT COUNT(*) FROM raw_bank_settlement WHERE filename = ?", [str(path)]).fetchone()[0]
+    con.execute("""INSERT INTO raw_bank_settlement BY NAME
+                   SELECT *, current_timestamp AS loaded_at FROM incoming""")
+    n = con.execute("SELECT COUNT(*) FROM incoming").fetchone()[0]
     con.execute("INSERT INTO load_log VALUES (?, ?, current_timestamp)", [path.name, n])
     con.execute("COMMIT")
-    return f"loaded {n:,} rows"
+    return f"loaded {n:,} rows (all checks passed)"
 
 
 def build_staging(con) -> None:
@@ -108,7 +144,7 @@ def load_raw(data_dir: str | Path = "data", db_path: str | Path = "data/payments
 
     build_staging(con)
 
-    tables = [*OUR_TABLES, "raw_bank_settlement", "load_log", "stg_bank_settlement"]
+    tables = [*OUR_TABLES, "raw_bank_settlement", "load_log", "quarantine_log", "stg_bank_settlement"]
     counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
     con.close()
     return counts

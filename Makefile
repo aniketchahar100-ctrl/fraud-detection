@@ -17,3 +17,6 @@ ingest:
 
 ingest-day:
 	uv run python -m payments_sim.ingest --day $(DAY)
+
+break-file:
+	uv run python -m payments_sim.break_file $(DAY)
