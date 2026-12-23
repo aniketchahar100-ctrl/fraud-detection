@@ -20,3 +20,6 @@ ingest-day:
 
 break-file:
 	uv run python -m payments_sim.break_file $(DAY)
+
+transform:
+	cd dbt && uv run dbt build

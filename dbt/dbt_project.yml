@@ -1,0 +1,15 @@
+# The dbt project: where models live and how each folder is built.
+name: payments
+version: "1.0.0"
+profile: payments            # which connection to use: see profiles.yml
+
+model-paths: ["models"]
+test-paths: ["tests"]
+
+models:
+  payments:
+    staging:
+      +materialized: view    # staging = light cleanup, saved as views (always up to date)
+
+flags:
+  send_anonymous_usage_stats: false

@@ -14,3 +14,8 @@ data/
 
 # Mac
 .DS_Store
+
+# dbt writes these itself; never commit them
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/

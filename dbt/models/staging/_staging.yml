@@ -1,0 +1,22 @@
+version: 2
+
+models:
+  - name: stg_merchants
+    description: One row per merchant, tidied.
+    columns:
+      - name: merchant_id
+        data_tests: [unique, not_null]
+      - name: merchant_category
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Groceries", "Electronics", "Fashion", "Entertainment"]
+
+  - name: stg_customers
+    description: One row per customer, tidied.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: usual_device_id
+        data_tests: [not_null]

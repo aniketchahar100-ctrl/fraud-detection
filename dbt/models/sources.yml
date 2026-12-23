@@ -1,0 +1,46 @@
+version: 2
+
+# SOURCES: the raw tables dbt reads from but never changes.
+# They are loaded by `make ingest` (Phase 2), exactly as received.
+# Tests on sources check the raw data BEFORE any model is built.
+
+sources:
+  - name: raw
+    description: Raw tables loaded by `make ingest`.
+    schema: main
+    tables:
+      - name: raw_customers
+        description: One row per customer, from our own system.
+        columns:
+          - name: customer_id
+            data_tests: [unique, not_null]
+
+      - name: raw_merchants
+        description: One row per merchant (shop), from our own system.
+        columns:
+          - name: merchant_id
+            data_tests: [unique, not_null]
+
+      - name: raw_payments
+        description: Every payment attempt, from our own system (our "ledger").
+        columns:
+          - name: txn_id
+            data_tests: [unique, not_null]
+          - name: rrn
+            data_tests: [unique, not_null]
+          - name: status
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["SUCCESS", "FAILED"]
+          - name: payment_method
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["UPI", "CARD"]
+
+      - name: raw_bank_settlement
+        description: >
+          The bank's settlement files, text exactly as sent. Quality-checked at
+          ingest time. RRN is NOT tested as unique on purpose: the bank sometimes
+          lists a payment twice, and reconciliation must be able to see that.

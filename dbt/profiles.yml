@@ -1,0 +1,9 @@
+# How dbt connects to the database. Run dbt from inside this dbt/ folder,
+# so this path points at the same file `make ingest` fills.
+payments:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../data/payments.duckdb
+      threads: 1
