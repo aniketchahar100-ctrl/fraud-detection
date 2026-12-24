@@ -1,0 +1,47 @@
+version: 2
+
+models:
+  - name: fct_transactions
+    description: One row per payment attempt, with merchant and customer details joined in.
+    columns:
+      - name: txn_id
+        data_tests: [unique, not_null]
+      - name: merchant_id
+        data_tests:
+          - not_null
+          - relationships:              # every payment's merchant must exist in dim_merchant
+              arguments:
+                to: ref('dim_merchant')
+                field: merchant_id
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_id
+      - name: merchant_category
+        data_tests: [not_null]          # would be NULL if the merchant join failed
+
+  - name: dim_merchant
+    description: One row per merchant, with lifetime activity.
+    columns:
+      - name: merchant_id
+        data_tests: [unique, not_null]
+
+  - name: dim_customer
+    description: One row per customer, with an activity segment.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: activity_segment
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["heavy", "regular", "light", "inactive"]
+
+  - name: daily_kpis
+    description: One row per day of payments, with the headline numbers.
+    columns:
+      - name: payment_date
+        data_tests: [unique, not_null]

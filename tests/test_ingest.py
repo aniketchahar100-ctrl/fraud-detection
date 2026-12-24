@@ -92,34 +92,3 @@ def test_day_by_day_equals_loading_everything(fresh):
     full = load_raw(fresh["data"], fresh["db"])                             # catch-up run: nothing new
     assert full["raw_bank_settlement"] == len(fresh["tables"]["settlement"])
     assert full["load_log"] == len(files)
-
-
-# ---------------------------------------------------------------- Step 2.3: staging
-def stg(db):
-    return db["con"].execute("SELECT * FROM stg_bank_settlement").df()
-
-
-def test_staging_has_proper_types(db):
-    types = dict(db["con"].execute(
-        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'stg_bank_settlement'"
-    ).fetchall())
-    assert types["settlement_date"] == "DATE"
-    assert types["txn_datetime"] == "TIMESTAMP"
-    for col in ["gross_paise", "mdr_paise", "gst_paise", "net_paise"]:
-        assert types[col] == "BIGINT", col
-
-
-def test_staging_money_is_exact_to_the_paisa(db):
-    """Rupees text -> paise must give back EXACTLY what the generator wrote."""
-    s = stg(db)
-    original = db["tables"]["settlement"]
-    for col in ["gross_paise", "mdr_paise", "gst_paise", "net_paise"]:
-        assert s[col].sum() == original[col].sum(), col
-    assert (s["net_paise"] == s["gross_paise"] - s["mdr_paise"] - s["gst_paise"]).all()
-
-
-def test_staging_dates_match_the_original(db):
-    s = stg(db).sort_values(["rrn", "settlement_date"]).reset_index(drop=True)
-    o = db["tables"]["settlement"].sort_values(["rrn", "settlement_date"]).reset_index(drop=True)
-    assert list(s["settlement_date"].dt.date) == list(o["settlement_date"])
-    assert (s["txn_datetime"] == o["txn_datetime"]).all()

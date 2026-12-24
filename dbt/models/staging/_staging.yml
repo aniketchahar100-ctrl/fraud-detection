@@ -20,3 +20,32 @@ models:
         data_tests: [unique, not_null]
       - name: usual_device_id
         data_tests: [not_null]
+
+  - name: stg_payments
+    description: One row per payment attempt from our own records.
+    columns:
+      - name: txn_id
+        data_tests: [unique, not_null]
+      - name: rrn
+        data_tests: [unique, not_null]
+      - name: is_success
+        data_tests: [not_null]
+      - name: amount_paise
+        data_tests: [not_null]
+
+  - name: stg_bank_settlement
+    description: >
+      One row per line in the bank's files, in our format. RRN is not unique:
+      duplicates are real and must reach reconciliation.
+    columns:
+      - name: rrn
+        data_tests: [not_null]
+      - name: settlement_date
+        data_tests: [not_null]
+      - name: net_paise
+        data_tests: [not_null]
+      - name: channel
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["UPI", "CARD"]

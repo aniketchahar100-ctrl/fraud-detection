@@ -10,6 +10,8 @@ models:
   payments:
     staging:
       +materialized: view    # staging = light cleanup, saved as views (always up to date)
+    marts:
+      +materialized: table   # marts = business-ready, saved as real tables (fast to query)
 
 flags:
   send_anonymous_usage_stats: false

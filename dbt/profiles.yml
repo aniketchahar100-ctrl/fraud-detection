@@ -1,9 +1,10 @@
 # How dbt connects to the database. Run dbt from inside this dbt/ folder,
-# so this path points at the same file `make ingest` fills.
+# so the default path points at the same file `make ingest` fills.
+# (The automatic tests point PAYMENTS_DB at a temporary database instead.)
 payments:
   target: dev
   outputs:
     dev:
       type: duckdb
-      path: ../data/payments.duckdb
+      path: "{{ env_var('PAYMENTS_DB', '../data/payments.duckdb') }}"
       threads: 1

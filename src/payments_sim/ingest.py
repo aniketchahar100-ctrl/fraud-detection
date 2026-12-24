@@ -9,8 +9,8 @@ Two kinds of source, loaded two different ways:
    loads each file ONCE, the morning it arrives, and keeps a log so a re-run
    never loads the same file twice (that would double-count money).
 
-After loading, the SQL files in sql/staging/ build clean views on top
-of the raw tables (the bank's text formats translated into ours).
+Cleaning and translating (e.g. the bank's text into paise and dates) is
+NOT done here: that is dbt's job (dbt/models/, run with `make transform`).
 
 Every bank file is CHECKED before it is loaded (the SQL rules in
 sql/checks/). A file that fails any check is rejected, written to
@@ -30,9 +30,7 @@ from pathlib import Path
 
 import duckdb
 
-SQL_DIR = Path(__file__).resolve().parents[2] / "sql"     # <project>/sql
-STAGING_DIR = SQL_DIR / "staging"
-CHECKS_DIR = SQL_DIR / "checks"
+CHECKS_DIR = Path(__file__).resolve().parents[2] / "sql" / "checks"   # <project>/sql/checks
 
 OUR_TABLES = {
     "raw_customers": "SELECT * FROM read_csv('{d}/customers.csv')",
@@ -117,12 +115,6 @@ def load_bank_file(con, path: Path) -> str:
     return f"loaded {n:,} rows (all checks passed)"
 
 
-def build_staging(con) -> None:
-    """Run every SQL file in sql/staging/: each one (re)creates a clean view."""
-    for sql_file in sorted(STAGING_DIR.glob("*.sql")):
-        con.execute(sql_file.read_text())
-
-
 def bank_file_for(day: date, data_dir) -> Path:
     return Path(data_dir) / "bank" / f"SETTLEMENT_{day:%Y%m%d}.csv"
 
@@ -142,9 +134,7 @@ def load_raw(data_dir: str | Path = "data", db_path: str | Path = "data/payments
     for path in files:
         print(f"  {path.name:<28} {load_bank_file(con, path)}")
 
-    build_staging(con)
-
-    tables = [*OUR_TABLES, "raw_bank_settlement", "load_log", "quarantine_log", "stg_bank_settlement"]
+    tables = [*OUR_TABLES, "raw_bank_settlement", "load_log", "quarantine_log"]
     counts = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
     con.close()
     return counts
