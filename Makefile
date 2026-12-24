@@ -23,3 +23,6 @@ break-file:
 
 transform:
 	cd dbt && uv run dbt build
+
+dbt-docs:
+	cd dbt && uv run dbt docs generate && uv run dbt docs serve

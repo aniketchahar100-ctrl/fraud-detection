@@ -2,10 +2,19 @@ version: 2
 
 models:
   - name: fct_transactions
-    description: One row per payment attempt, with merchant and customer details joined in.
+    description: >
+      FACT table. One row per payment attempt (successful or failed), with the
+      merchant's and customer's details joined in. Start any analysis here.
     columns:
       - name: txn_id
+        description: Our ID for the payment, handed out in time order.
         data_tests: [unique, not_null]
+      - name: rrn
+        description: 12-digit Retrieval Reference Number, shared with the bank. The key for reconciliation.
+      - name: created_at
+        description: When the customer made the payment.
+      - name: is_weekend
+        description: True on Saturdays and Sundays.
       - name: merchant_id
         data_tests:
           - not_null
@@ -21,27 +30,56 @@ models:
                 to: ref('dim_customer')
                 field: customer_id
       - name: merchant_category
-        data_tests: [not_null]          # would be NULL if the merchant join failed
+        description: What the shop sells. NULL here would mean the merchant join failed.
+        data_tests: [not_null]
+      - name: amount_paise
+        description: Payment amount in whole paise (₹1 = 100). Use this for all maths.
+      - name: amount_rupees
+        description: Same amount as an exact decimal in rupees, for display.
+      - name: is_success
+        description: True if the payment went through.
+      - name: failure_reason
+        description: Why it failed (e.g. "Wrong UPI PIN"). Empty for successful payments.
+      - name: is_unusual_device
+        description: >
+          True if paid from a phone other than the customer's usual one. A fraud
+          signal, but also true for innocent phone upgrades.
+      - name: is_away_from_home
+        description: >
+          True if paid from a city other than the customer's home city. A fraud
+          signal, but also true for genuine trips.
 
   - name: dim_merchant
-    description: One row per merchant, with lifetime activity.
+    description: DIMENSION table. One row per merchant (shop), with lifetime activity.
     columns:
       - name: merchant_id
+        description: Our ID for the merchant (M001, M002, ...).
         data_tests: [unique, not_null]
+      - name: total_value_paise
+        description: Total value of successful payments received, in paise.
 
   - name: dim_customer
-    description: One row per customer, with an activity segment.
+    description: DIMENSION table. One row per customer, with an activity segment.
     columns:
       - name: customer_id
+        description: Our ID for the customer (C00001, ...).
         data_tests: [unique, not_null]
       - name: activity_segment
+        description: "heavy (10+ payments), regular (3-9), light (1-2) or inactive (0) in the period."
         data_tests:
           - accepted_values:
               arguments:
                 values: ["heavy", "regular", "light", "inactive"]
 
   - name: daily_kpis
-    description: One row per day of payments, with the headline numbers.
+    description: One row per day of payments, with the headline numbers a payments team checks each morning.
     columns:
       - name: payment_date
+        description: The day the payments were made.
         data_tests: [unique, not_null]
+      - name: success_rate_pct
+        description: Share of payment attempts that succeeded, in percent.
+      - name: value_rupees
+        description: Total value of successful payments that day.
+      - name: payments_change_pct
+        description: Change in number of payments versus the previous day, in percent (window function LAG).
