@@ -61,11 +61,12 @@ def bank_fee_paise(amount_paise: int, method: str, cfg: dict) -> tuple[int, int]
 
 # ---------------------------------------------------------------- the file
 def settlement_row(p: dict, cfg: dict) -> dict:
-    """One line of the bank file for one payment."""
+    """One SALE line of the bank file: the bank pays us for one payment, minus its fee."""
     mdr, gst = bank_fee_paise(p["amount_paise"], p["payment_method"], cfg)
     lag = cfg["settlement"]["lag_days"][p["payment_method"]]
     return {
         "settlement_date": add_banking_days(p["created_at"].date(), lag, cfg),
+        "txn_type": "SALE",
         "rrn": p["rrn"],
         "merchant_id": p["merchant_id"],
         "txn_datetime": p["created_at"],
@@ -77,10 +78,40 @@ def settlement_row(p: dict, cfg: dict) -> dict:
     }
 
 
-def make_settlement(cfg: dict, payments: pd.DataFrame) -> pd.DataFrame:
-    """The CORRECT bank file: every successful payment, paid on time, right fee."""
+def money_back_row(txn_type: str, rrn: str, when, amount_paise: int, original: dict, lag: int, cfg: dict) -> dict:
+    """A REFUND or CHARGEBACK line: the bank takes money BACK, so amounts are negative.
+    The fee on the original sale is not returned, so MDR and GST are 0 here."""
+    return {
+        "settlement_date": add_banking_days(when.date(), lag, cfg),
+        "txn_type": txn_type,
+        "rrn": rrn,
+        "merchant_id": original["merchant_id"],
+        "txn_datetime": when,
+        "channel": original["payment_method"],
+        "gross_paise": -amount_paise,
+        "mdr_paise": 0,
+        "gst_paise": 0,
+        "net_paise": -amount_paise,
+    }
+
+
+def make_settlement(cfg: dict, payments: pd.DataFrame, refunds: pd.DataFrame,
+                    chargebacks: pd.DataFrame) -> pd.DataFrame:
+    """The CORRECT bank file: every sale paid on time with the right fee, every
+    refund and chargeback taken back on time."""
     successful = payments[payments["status"] == "SUCCESS"]       # failed = no money moved
     rows = [settlement_row(p, cfg) for p in successful.to_dict("records")]
+
+    by_txn = payments.set_index("txn_id").to_dict("index")       # look up the original payment
+    for r in refunds.to_dict("records"):
+        original = by_txn[r["txn_id"]]
+        lag = cfg["settlement"]["lag_days"][original["payment_method"]]
+        rows.append(money_back_row("REFUND", r["rrn"], r["created_at"], r["amount_paise"], original, lag, cfg))
+    for c in chargebacks.to_dict("records"):
+        original = by_txn[c["txn_id"]]
+        lag = cfg["settlement"]["chargeback_lag_days"]
+        rows.append(money_back_row("CHARGEBACK", c["rrn"], c["raised_at"], c["amount_paise"], original, lag, cfg))
+
     return pd.DataFrame(rows).sort_values(["settlement_date", "txn_datetime"], ignore_index=True)
 
 
@@ -91,6 +122,7 @@ def to_bank_format(df: pd.DataFrame) -> pd.DataFrame:
 
     return pd.DataFrame({
         "SETTLEMENT_DATE": pd.to_datetime(df["settlement_date"]).dt.strftime("%d-%m-%Y"),
+        "TXN_TYPE": df["txn_type"],                              # SALE, REFUND or CHARGEBACK
         "RRN": df["rrn"],
         "MERCHANT_ID": df["merchant_id"],
         "TXN_DATETIME": df["txn_datetime"].dt.strftime("%d-%m-%Y %H:%M:%S"),
@@ -106,6 +138,8 @@ def save_bank_files(df: pd.DataFrame, out_dir: str | Path = "data/bank") -> int:
     """One CSV per settlement day: data/bank/SETTLEMENT_20261202.csv, ..."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    for old_file in out.glob("SETTLEMENT_*.csv"):     # files from an earlier run must not linger
+        old_file.unlink()
     for day, part in df.groupby("settlement_date"):
         to_bank_format(part).to_csv(out / f"SETTLEMENT_{day:%Y%m%d}.csv", index=False)
     return df["settlement_date"].nunique()

@@ -4,14 +4,12 @@ from datetime import timedelta
 
 import pytest
 
-from payments_sim.config import load_config
 from payments_sim.generate import generate
 
 
 @pytest.fixture(scope="module")
-def t():
-    cfg = load_config()                  # full week: fraud needs enough data to hide in
-    return generate(cfg)
+def t(small_cfg):
+    return generate(small_cfg(days=7, per_day=1000))   # a full week: fraud needs data to hide in
 
 
 def labelled(t, pattern):

@@ -5,18 +5,15 @@ from datetime import date
 import duckdb
 import pytest
 
-from payments_sim.config import load_config
 from payments_sim.generate import generate, save
 from payments_sim.ingest import load_raw
 
 
 @pytest.fixture(scope="module")
-def db(tmp_path_factory):
+def db(tmp_path_factory, small_cfg):
     """Generate a small dataset in a temporary folder and load it."""
     folder = tmp_path_factory.mktemp("data")
-    cfg = load_config()
-    cfg["num_days"], cfg["payments_per_day"] = 3, 1000
-    tables = generate(cfg)
+    tables = generate(small_cfg(days=21, per_day=300))     # 3 weeks: long enough for chargebacks
     save(tables, folder)
     counts = load_raw(folder, folder / "test.duckdb")
     con = duckdb.connect(str(folder / "test.duckdb"), read_only=True)
@@ -29,6 +26,8 @@ def test_row_counts_match_the_files(db):
     assert c["raw_customers"] == len(t["customers"])
     assert c["raw_merchants"] == len(t["merchants"])
     assert c["raw_payments"] == len(t["payments"])
+    assert c["raw_refunds"] == len(t["refunds"])
+    assert c["raw_chargebacks"] == len(t["chargebacks"])
     assert c["raw_bank_settlement"] == len(t["settlement"])
 
 
@@ -37,6 +36,31 @@ def test_ids_stay_text(db):
         "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'raw_payments'"
     ).fetchall())
     assert types["rrn"] == "VARCHAR"
+
+
+def test_an_empty_chargebacks_file_still_loads_with_the_right_types(tmp_path, small_cfg):
+    """A quiet first day has no disputes yet: the file is just a header row."""
+    tables = generate(small_cfg(days=1, per_day=200))
+    assert len(tables["chargebacks"]) == 0
+    save(tables, tmp_path)
+    counts = load_raw(tmp_path, tmp_path / "db.duckdb")
+    assert counts["raw_chargebacks"] == 0
+    con = duckdb.connect(str(tmp_path / "db.duckdb"), read_only=True)
+    types = dict(con.execute(
+        "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'raw_chargebacks'"
+    ).fetchall())
+    con.close()
+    assert types["raised_at"] == "TIMESTAMP" and types["amount_paise"] == "BIGINT"
+
+
+def test_an_old_database_gives_a_clear_message(tmp_path, small_cfg):
+    """A payments.duckdb made before TXN_TYPE existed must say how to fix it, not crash."""
+    save(generate(small_cfg(days=1, per_day=200)), tmp_path)
+    con = duckdb.connect(str(tmp_path / "old.duckdb"))
+    con.execute("CREATE TABLE raw_bank_settlement (SETTLEMENT_DATE VARCHAR, RRN VARCHAR)")
+    con.close()
+    with pytest.raises(SystemExit, match="Delete it"):
+        load_raw(tmp_path, tmp_path / "old.duckdb")
 
 
 def test_bank_file_kept_exactly_as_sent(db):
@@ -53,11 +77,9 @@ def test_answer_keys_are_not_loaded(db):
 
 # ---------------------------------------------------------------- Step 2.2: daily batch
 @pytest.fixture()
-def fresh(tmp_path):
+def fresh(tmp_path, small_cfg):
     """A small dataset on disk and an EMPTY database, for day-by-day loading."""
-    cfg = load_config()
-    cfg["num_days"], cfg["payments_per_day"] = 3, 1000
-    tables = generate(cfg)
+    tables = generate(small_cfg(days=3, per_day=1000))
     save(tables, tmp_path)
     return {"data": tmp_path, "db": tmp_path / "daily.duckdb", "tables": tables}
 
@@ -92,3 +114,13 @@ def test_day_by_day_equals_loading_everything(fresh):
     full = load_raw(fresh["data"], fresh["db"])                             # catch-up run: nothing new
     assert full["raw_bank_settlement"] == len(fresh["tables"]["settlement"])
     assert full["load_log"] == len(files)
+
+
+def test_new_data_never_mixes_with_an_old_database(tmp_path, small_cfg):
+    """Re-generating must not leave the old load_log behind (it would skip the new bank files)."""
+    save(generate(small_cfg(days=3, per_day=300)), tmp_path)
+    load_raw(tmp_path, tmp_path / "payments.duckdb")
+    new = generate(small_cfg(days=3, per_day=500))          # different data, same file names
+    save(new, tmp_path)
+    counts = load_raw(tmp_path, tmp_path / "payments.duckdb")
+    assert counts["raw_bank_settlement"] == len(new["settlement"])

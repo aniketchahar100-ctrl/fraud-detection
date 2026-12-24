@@ -2,8 +2,8 @@
 
 Two kinds of source, loaded two different ways:
 
-1. OUR records (customers, merchants, payments): a full snapshot from our own
-   system. Simply replaced on every run.
+1. OUR records (customers, merchants, payments, refunds, chargebacks): a full
+   snapshot from our own system. Simply replaced on every run.
 
 2. The BANK's files: one new file arrives every banking day. A real pipeline
    loads each file ONCE, the morning it arrives, and keeps a log so a re-run
@@ -37,12 +37,20 @@ OUR_TABLES = {
     "raw_merchants": "SELECT * FROM read_csv('{d}/merchants.csv')",
     # rrn forced to text: as a number, any leading zeros would be lost
     "raw_payments": "SELECT * FROM read_csv('{d}/payments.csv', types = {{'rrn': 'VARCHAR'}})",
+    # Every column type written out: a quiet week could give a file with only a header row,
+    # and then DuckDB would have no rows to guess the types from.
+    "raw_refunds": """SELECT * FROM read_csv('{d}/refunds.csv', header = true, columns = {{
+        'refund_id': 'VARCHAR', 'txn_id': 'VARCHAR', 'rrn': 'VARCHAR', 'created_at': 'TIMESTAMP',
+        'amount_paise': 'BIGINT', 'is_partial': 'BOOLEAN', 'status': 'VARCHAR'}})""",
+    "raw_chargebacks": """SELECT * FROM read_csv('{d}/chargebacks.csv', header = true, columns = {{
+        'chargeback_id': 'VARCHAR', 'txn_id': 'VARCHAR', 'rrn': 'VARCHAR', 'raised_at': 'TIMESTAMP',
+        'amount_paise': 'BIGINT', 'reason': 'VARCHAR'}})""",
 }
 
 SETUP_SQL = """
 -- Every bank column stays TEXT, exactly as the bank wrote it ("978.76", "02-12-2026").
 CREATE TABLE IF NOT EXISTS raw_bank_settlement (
-    SETTLEMENT_DATE VARCHAR, RRN VARCHAR, MERCHANT_ID VARCHAR, TXN_DATETIME VARCHAR,
+    SETTLEMENT_DATE VARCHAR, TXN_TYPE VARCHAR, RRN VARCHAR, MERCHANT_ID VARCHAR, TXN_DATETIME VARCHAR,
     CHANNEL VARCHAR, GROSS_AMT VARCHAR, MDR_AMT VARCHAR, GST_AMT VARCHAR, NET_AMT VARCHAR,
     filename VARCHAR,          -- which file each row came from
     loaded_at TIMESTAMP        -- when our pipeline loaded it
@@ -64,8 +72,16 @@ CREATE TABLE IF NOT EXISTS quarantine_log (
 """
 
 
+def check_schema_is_current(con) -> None:
+    """A database made before TXN_TYPE existed can't take the new bank files. Say so clearly."""
+    columns = {row[0] for row in con.execute("DESCRIBE raw_bank_settlement").fetchall()}
+    if "TXN_TYPE" not in columns:
+        raise SystemExit("data/payments.duckdb was built by an older version of this project "
+                         "(no TXN_TYPE column). Delete it and run `make ingest` again.")
+
+
 def load_our_records(con, data_dir) -> None:
-    """Replace our own three tables with the latest snapshot."""
+    """Replace our own tables with the latest snapshot."""
     for table, select_sql in OUR_TABLES.items():
         con.execute(f"CREATE OR REPLACE TABLE {table} AS " + select_sql.format(d=data_dir))
 
@@ -124,6 +140,7 @@ def load_raw(data_dir: str | Path = "data", db_path: str | Path = "data/payments
     """Our records + one day's bank file (if `day` is given) or every new bank file."""
     con = duckdb.connect(str(db_path))
     con.execute(SETUP_SQL)
+    check_schema_is_current(con)
     load_our_records(con, data_dir)
 
     if day is not None:

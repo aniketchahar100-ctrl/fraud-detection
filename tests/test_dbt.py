@@ -4,13 +4,13 @@ if any step in between gets a single paisa wrong, it fails.
 """
 
 import os
+from datetime import date
 from pathlib import Path
 
 import duckdb
 import pytest
 from dbt.cli.main import dbtRunner
 
-from payments_sim.config import load_config
 from payments_sim.generate import generate, save
 from payments_sim.ingest import load_raw
 
@@ -18,11 +18,10 @@ DBT_DIR = Path(__file__).resolve().parents[1] / "dbt"
 
 
 @pytest.fixture(scope="module")
-def built(tmp_path_factory):
+def built(tmp_path_factory, small_cfg):
     folder = tmp_path_factory.mktemp("e2e")
-    cfg = load_config()
-    cfg["num_days"], cfg["payments_per_day"] = 3, 1000
-    tables = generate(cfg)
+    # 3 weeks over Diwali: festival spikes, a bank holiday, refunds AND chargebacks all appear
+    tables = generate(small_cfg(days=21, per_day=300, start=date(2026, 10, 26)))
     save(tables, folder)
     db = folder / "test.duckdb"
     load_raw(folder, db)
@@ -107,3 +106,45 @@ def test_unusual_device_flag_catches_planted_new_devices(built):
     planted = set(key.loc[key["pattern"] == "new_device", "txn_id"])
     flagged = set(df(built, "SELECT txn_id FROM fct_transactions WHERE is_unusual_device")["txn_id"])
     assert planted and planted <= flagged       # <= means "is contained in"
+
+
+# ---------------------------------------------------------------- refunds & chargebacks
+def test_bank_file_has_all_three_kinds_of_line(built):
+    s = df(built, "SELECT txn_type, MIN(gross_paise) lo, MAX(gross_paise) hi FROM stg_bank_settlement GROUP BY 1")
+    kinds = s.set_index("txn_type")
+    assert set(kinds.index) == {"SALE", "REFUND", "CHARGEBACK"}
+    assert kinds.loc["SALE", "lo"] > 0                           # money in
+    assert kinds.loc["REFUND", "hi"] < 0                         # money taken back
+    assert kinds.loc["CHARGEBACK", "hi"] < 0
+
+
+def test_fact_refunds_and_chargebacks_match_the_generator(built):
+    f = df(built, "SELECT * FROM fct_transactions")
+    t = built["tables"]
+    assert f["refunded_paise"].sum() == t["refunds"]["amount_paise"].sum()
+    assert f["is_refunded"].sum() == t["refunds"]["txn_id"].nunique()
+    assert set(f.loc[f["has_chargeback"], "txn_id"]) == set(t["chargebacks"]["txn_id"])
+
+
+def test_kept_money_adds_up(built):
+    """Sold - refunded - charged back = kept, to the paisa."""
+    f = df(built, "SELECT * FROM fct_transactions")
+    t = built["tables"]
+    sold = f.loc[f["is_success"], "amount_paise"].sum()
+    assert f["kept_paise"].sum() == sold - t["refunds"]["amount_paise"].sum() - t["chargebacks"]["amount_paise"].sum()
+
+
+def test_daily_kpis_count_refunds_on_the_day_they_happened(built):
+    k = df(built, "SELECT payment_date, refunds, chargebacks FROM daily_kpis")
+    r = built["tables"]["refunds"]
+    by_day = r.groupby(r["created_at"].dt.date).size()
+    for day, n in by_day.items():
+        assert k.loc[k["payment_date"].dt.date == day, "refunds"].item() == n
+    assert k["chargebacks"].sum() == len(built["tables"]["chargebacks"])
+
+
+def test_diwali_week_is_busier_than_the_week_after(built):
+    k = df(built, "SELECT payment_date, total_payments FROM daily_kpis").set_index("payment_date")["total_payments"]
+    diwali = k["2026-11-05":"2026-11-08"].mean()        # Dhanteras, Choti Diwali, Diwali
+    after = k["2026-11-12":"2026-11-15"].mean()          # same weekdays, a week later
+    assert diwali > 1.3 * after

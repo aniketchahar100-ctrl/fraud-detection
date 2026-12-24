@@ -4,11 +4,12 @@
 seed: 42                      # same seed -> identical data every run
 
 # ---- size & time window
-start_date: 2026-12-01        # a Tuesday
-num_days: 7
-payments_per_day: 1000        # an average day; weekday_factor adjusts it
-num_customers: 2000
-num_merchants: 40
+# 90 days ending before today, covering a full festive season (Navratri -> Diwali).
+start_date: 2026-09-21        # a Monday
+num_days: 90                  # -> last payment day 2026-12-19
+payments_per_day: 5000        # an ordinary day; the calendar below scales it up or down
+num_customers: 20000
+num_merchants: 150
 
 # ---- calendar patterns (relative weights, not counts)
 weekday_factor: [0.95, 0.95, 0.97, 1.00, 1.05, 1.15, 1.05]   # Mon ... Sun
@@ -18,6 +19,26 @@ hour_weights: [
   6.5, 6.0, 5.5, 5.0, 5.0, 5.5,     # 12-17 lunch peak, quieter afternoon
   6.5, 7.5, 8.0, 7.0, 5.0, 2.5,     # 18-23 evening rush
 ]
+salary_days: [1, 2, 3, 4, 5]  # salaries land at the start of the month...
+salary_day_factor: 1.10       # ...so people spend a little more (assumption)
+
+# Festival spikes: extra volume on the big shopping days (sizes are assumptions;
+# dates are the 2026 dates from published festival calendars).
+festival_days:
+  2026-10-20: 1.25            # Dasara / Dussehra
+  2026-11-05: 1.20            # two days before Diwali: shopping rush starts
+  2026-11-06: 1.45            # Dhanteras: traditional day for big purchases
+  2026-11-07: 1.35            # Choti Diwali
+  2026-11-08: 1.10            # Diwali (Lakshmi Puja)
+  2026-11-11: 1.10            # Bhai Dooj
+
+# Festive sale season: a bit more volume overall, and much more of it at
+# electronics and fashion shops (the big online sales).
+festive_season:
+  start: 2026-10-01
+  end: 2026-11-08
+  volume_factor: 1.08
+  category_boost: {Electronics: 1.6, Fashion: 1.5}
 
 # ---- customers
 cities: [Mumbai, Delhi, Bengaluru, Hyderabad, Chennai, Pune, Kolkata, Jaipur]
@@ -47,6 +68,21 @@ category_price:
   Fashion: {median: 900, spread: 0.7}
   Entertainment: {median: 350, spread: 0.5}
 
+# ---- refunds: the MERCHANT gives money back (e.g. a returned order)
+refunds:
+  rate: {Groceries: 0.01, Electronics: 0.04, Fashion: 0.10, Entertainment: 0.02}  # share of successful payments
+  partial_share: 0.30         # 30% of refunds are partial (one item of an order returned)
+  max_delay_days: 10          # refund happens 0-10 days after the payment
+
+# ---- chargebacks: the CUSTOMER disputes a payment through their bank
+chargebacks:
+  fraud_rate: {CARD: 0.70, UPI: 0.25}          # share of FRAUD payments that get disputed
+  non_fraud_rate: {CARD: 0.002, UPI: 0.0005}   # genuine payments disputed anyway
+  friendly_fraud_share: 0.30  # of those genuine-payment disputes, the share that falsely claim "FRAUD"
+  delay_median_days: 20       # disputes arrive weeks later...
+  delay_spread: 0.5
+  max_delay_days: 75          # ...and none after 75 days in this simulation
+
 # ---- bank fees deducted in the settlement file
 fees:
   gst_rate: 0.18             # 18% GST on the fee (not on the payment)
@@ -59,20 +95,26 @@ fees:
   upi_mdr: 0.004             # 0.4% above ₹2,000 (when live)
   upi_mdr_cap: 300           # rupees: fee never more than ₹300
   card_mdr: 0.018            # cards: 1.8% (typical credit-card rate)
+  # Refunds and chargebacks: the bank takes the money back but does NOT return
+  # the fee it charged on the original sale (common practice).
 
-# ---- when the bank pays us
+# ---- when the bank pays us (or takes money back)
 settlement:
-  lag_days: {UPI: 1, CARD: 2}        # banking days after the payment (T+1 / T+2)
+  lag_days: {UPI: 1, CARD: 2}        # sales and refunds: banking days after the event (T+1 / T+2)
+  chargeback_lag_days: 1             # chargebacks are debited the next banking day
   closed_weekdays: [6]               # 6 = Sunday (0 = Monday)
   second_fourth_saturday_closed: true
-  bank_holidays: [2026-12-25]        # Christmas
+  # Maharashtra (Mumbai) bank holidays in and just after the window:
+  bank_holidays: [2026-10-02, 2026-10-20, 2026-11-10, 2026-11-24, 2026-12-25]
+  #               Gandhi Jayanti, Dasara, Diwali (Bali Pratipada), Guru Nanak Jayanti, Christmas
 
-# ---- recon breaks: mistakes planted in the bank file on purpose (share of settled payments)
+# ---- recon breaks: mistakes planted in the bank file on purpose (share of settled SALES)
 recon_breaks:
-  missing: 0.004            # bank never paid it
-  duplicate: 0.002          # bank listed the same payment twice
-  amount_mismatch: 0.003    # bank deducted the wrong fee
-  late: 0.005               # paid 1-3 banking days later than it should have
+  missing: 0.002            # bank never paid it
+  duplicate: 0.001          # bank listed the same payment twice
+  amount_mismatch: 0.0015   # bank deducted the wrong fee
+  late: 0.003               # paid 1-3 banking days later than it should have
+  partial: 0.001            # paid in two parts on two different days
   timeout_actually_paid: 0.30   # share of "Bank timeout" failures where the customer
                                 # WAS debited and the bank paid us anyway
 

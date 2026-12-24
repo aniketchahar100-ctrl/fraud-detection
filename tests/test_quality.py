@@ -7,7 +7,6 @@ import duckdb
 import pandas as pd
 import pytest
 
-from payments_sim.config import load_config
 from payments_sim.generate import generate, save
 from payments_sim.ingest import bank_file_for, load_raw
 
@@ -15,11 +14,9 @@ DAY = date(2026, 12, 3)
 
 
 @pytest.fixture(scope="module")
-def clean_data(tmp_path_factory):
+def clean_data(tmp_path_factory, small_cfg):
     folder = tmp_path_factory.mktemp("clean")
-    cfg = load_config()
-    cfg["num_days"], cfg["payments_per_day"] = 3, 1000
-    save(generate(cfg), folder)
+    save(generate(small_cfg(days=3, per_day=1000)), folder)
     return folder
 
 
@@ -54,7 +51,8 @@ def test_good_files_all_pass(data):
     ("RRN",             "",                    "02_rrn_present"),
     ("NET_AMT",         "12,34.5x",            "03_amounts_readable"),
     ("TXN_DATETIME",    "2026/12/01",          "04_dates_readable"),
-    ("GROSS_AMT",       "-5.00",               "05_amounts_positive"),
+    ("GROSS_AMT",       "-5.00",               "05_amounts_have_right_sign"),
+    ("TXN_TYPE",        "REVERSAL",            "10_known_txn_type"),
     ("NET_AMT",         "1.00",                "06_net_adds_up"),
     ("TXN_DATETIME",    "09-12-2026 10:00:00", "07_settled_after_payment"),
     ("MERCHANT_ID",     "M999",                "08_known_merchant"),
@@ -90,3 +88,15 @@ def test_rejected_file_is_not_loaded_and_a_fixed_file_is(data, clean_data):
     load_raw(data, db, day=DAY)
     assert query(db, "SELECT COUNT(*) FROM raw_bank_settlement")[0][0] > 0      # now it loads
     assert query(db, "SELECT COUNT(*) FROM load_log")[0][0] == 1
+
+
+def test_a_refund_with_a_positive_amount_is_caught(data):
+    """A refund takes money BACK. A positive refund line would pay us twice."""
+    def flip_a_refund(df):
+        i = df.index[df["TXN_TYPE"] == "REFUND"][0]
+        for col in ["GROSS_AMT", "NET_AMT"]:
+            df.loc[i, col] = df.loc[i, col].lstrip("-")     # "-712.00" -> "712.00"
+    edit_bank_file(data, flip_a_refund)
+    load_raw(data, data / "db.duckdb", day=DAY)
+    rows = query(data / "db.duckdb", "SELECT failed_checks FROM quarantine_log")
+    assert len(rows) == 1 and "05_amounts_have_right_sign" in rows[0][0]

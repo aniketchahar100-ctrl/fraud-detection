@@ -2,11 +2,12 @@
 
 from datetime import date
 
+import pandas as pd
 import pytest
 
 from payments_sim.config import load_config
 from payments_sim.generate import generate
-from payments_sim.settlement import add_banking_days, bank_fee_paise, make_settlement
+from payments_sim.settlement import add_banking_days, bank_fee_paise, is_banking_day, make_settlement
 
 
 @pytest.fixture(scope="module")
@@ -15,20 +16,29 @@ def cfg():
 
 
 @pytest.fixture(scope="module")
-def tables(cfg):
-    small = dict(cfg, num_days=3, payments_per_day=300)
-    return generate(small)
+def tables(small_cfg):
+    return generate(small_cfg(days=14, per_day=300))      # 2 weeks: some refunds and chargebacks
 
 
 def test_correct_bank_file_has_only_successful_payments(cfg, tables):
-    p = tables["payments"]
-    correct = make_settlement(cfg, p)                 # before mistakes are planted
+    p, r, c = tables["payments"], tables["refunds"], tables["chargebacks"]
+    correct = make_settlement(cfg, p, r, c)               # before mistakes are planted
     ok_rrns = set(p.loc[p["status"] == "SUCCESS", "rrn"])
-    assert set(correct["rrn"]) == ok_rrns
+    assert set(correct.loc[correct["txn_type"] == "SALE", "rrn"]) == ok_rrns
+    assert set(correct.loc[correct["txn_type"] == "REFUND", "rrn"]) == set(r["rrn"])
+    assert set(correct.loc[correct["txn_type"] == "CHARGEBACK", "rrn"]) == set(c["rrn"])
+
+
+def test_money_back_lines_are_negative_with_no_fee(tables):
+    s = tables["settlement"]
+    back = s[s["txn_type"].isin(["REFUND", "CHARGEBACK"])]
+    assert len(back) > 0
+    assert (back["gross_paise"] < 0).all()
+    assert (back["mdr_paise"] == 0).all() and (back["gst_paise"] == 0).all()   # the fee is not returned
 
 
 def test_rrns_are_unique_12_digit_strings(tables):
-    rrn = tables["payments"]["rrn"]
+    rrn = pd.concat([tables["payments"]["rrn"], tables["refunds"]["rrn"]])   # a refund gets its own RRN
     assert rrn.is_unique
     assert rrn.str.fullmatch(r"\d{12}").all()
 
@@ -38,10 +48,10 @@ def test_net_is_gross_minus_fees(tables):
     assert (s["net_paise"] == s["gross_paise"] - s["mdr_paise"] - s["gst_paise"]).all()
 
 
-def test_settled_after_payment_and_never_on_sunday(tables):
+def test_settled_after_payment_and_only_on_banking_days(cfg, tables):
     s = tables["settlement"]
     assert (s["settlement_date"] > s["txn_datetime"].dt.date).all()
-    assert not any(d.weekday() == 6 for d in s["settlement_date"])
+    assert all(is_banking_day(d, cfg) for d in s["settlement_date"])
 
 
 def test_upi_mdr_is_off_by_default(cfg):
@@ -67,3 +77,4 @@ def test_banking_calendar(cfg):
     assert add_banking_days(date(2026, 12, 4), 1, cfg) == date(2026, 12, 5)    # Fri -> Sat (1st Sat, open)
     assert add_banking_days(date(2026, 12, 11), 1, cfg) == date(2026, 12, 14)  # Fri -> Mon (2nd Sat + Sun closed)
     assert add_banking_days(date(2026, 12, 24), 1, cfg) == date(2026, 12, 28)  # Christmas, 4th Sat, Sun -> Mon
+    assert add_banking_days(date(2026, 11, 9), 1, cfg) == date(2026, 11, 11)   # 10 Nov: Diwali (Balipratipada) holiday

@@ -49,3 +49,38 @@ models:
           - accepted_values:
               arguments:
                 values: ["UPI", "CARD"]
+      - name: txn_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["SALE", "REFUND", "CHARGEBACK"]
+
+  - name: stg_refunds
+    description: One row per refund. Amounts are positive here (how much went back).
+    columns:
+      - name: refund_id
+        data_tests: [unique, not_null]
+      - name: txn_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_payments')
+                field: txn_id
+      - name: amount_paise
+        data_tests: [not_null]
+
+  - name: stg_chargebacks
+    description: One row per chargeback (customer dispute), at most one per payment.
+    columns:
+      - name: chargeback_id
+        data_tests: [unique, not_null]
+      - name: txn_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_payments')
+                field: txn_id

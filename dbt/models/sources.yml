@@ -44,3 +44,41 @@ sources:
           The bank's settlement files, text exactly as sent. Quality-checked at
           ingest time. RRN is NOT tested as unique on purpose: the bank sometimes
           lists a payment twice, and reconciliation must be able to see that.
+
+      - name: raw_refunds
+        description: >
+          Refunds the merchant gave back, from our own system. A refund is a NEW
+          transaction with its own RRN, linked to the original payment by txn_id.
+        columns:
+          - name: refund_id
+            data_tests: [unique, not_null]
+          - name: rrn
+            data_tests: [unique, not_null]
+          - name: txn_id
+            data_tests:
+              - not_null
+              - relationships:              # every refund must belong to a real payment
+                  arguments:
+                    to: source('raw', 'raw_payments')
+                    field: txn_id
+
+      - name: raw_chargebacks
+        description: >
+          Disputes raised by customers through their bank, from our own system.
+          A chargeback uses the ORIGINAL payment's RRN and is always for the full amount.
+        columns:
+          - name: chargeback_id
+            data_tests: [unique, not_null]
+          - name: txn_id
+            data_tests:
+              - unique                      # a payment can only be disputed once
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('raw', 'raw_payments')
+                    field: txn_id
+          - name: reason
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["FRAUD", "NOT_RECEIVED", "NOT_AS_DESCRIBED", "DUPLICATE_CHARGE"]

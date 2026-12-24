@@ -1,9 +1,11 @@
--- The bank's raw text, translated into OUR format (moved here from sql/staging/).
+-- The bank's raw text, translated into OUR format.
 -- Dates become real dates; rupee text becomes whole paise.
+-- Refund and chargeback lines are NEGATIVE: the bank takes that money back.
 
 select
     -- "02-12-2026" (day-month-year text)  ->  2026-12-02 (a real DATE)
     strptime(SETTLEMENT_DATE, '%d-%m-%Y')::date                 as settlement_date,
+    upper(trim(TXN_TYPE))                                       as txn_type,     -- SALE, REFUND, CHARGEBACK
     trim(RRN)                                                   as rrn,
     trim(MERCHANT_ID)                                           as merchant_id,
     -- "01-12-2026 04:54:18"  ->  a real TIMESTAMP

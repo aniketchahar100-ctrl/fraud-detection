@@ -7,6 +7,7 @@ from itertools import accumulate
 import pandas as pd
 
 from .config import weighted_pick
+from .seasonality import category_weight, day_volume_factor
 
 
 def make_payments(cfg: dict, rng, customers: pd.DataFrame, merchants: pd.DataFrame) -> pd.DataFrame:
@@ -22,11 +23,14 @@ def make_payments(cfg: dict, rng, customers: pd.DataFrame, merchants: pd.DataFra
     rows = []
     for d in range(cfg["num_days"]):
         day = start + timedelta(days=d)
-        n_payments = round(cfg["payments_per_day"] * cfg["weekday_factor"][day.weekday()])
+        n_payments = round(cfg["payments_per_day"] * day_volume_factor(day.date(), cfg))
+        # In the festive season, electronics and fashion shops get picked more often
+        cum_merchants = list(accumulate(
+            category_weight(m["merchant_category"], day.date(), cfg) for m in merchant_rows))
 
         for _ in range(n_payments):
             customer = rng.choices(customer_rows, cum_weights=cum_activity)[0]   # heavy users picked more
-            merchant = rng.choice(merchant_rows)
+            merchant = rng.choices(merchant_rows, cum_weights=cum_merchants)[0]
             method = customer["payment_method"]
 
             price = cfg["category_price"][merchant["merchant_category"]]
