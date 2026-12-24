@@ -4,14 +4,21 @@ version: "1.0.0"
 profile: payments            # which connection to use: see profiles.yml
 
 model-paths: ["models"]
+seed-paths: ["seeds"]
 test-paths: ["tests"]
 
 models:
   payments:
     staging:
       +materialized: view    # staging = light cleanup, saved as views (always up to date)
+    intermediate:
+      +materialized: view    # intermediate = building blocks for marts, not for end users
     marts:
       +materialized: table   # marts = business-ready, saved as real tables (fast to query)
+
+vars:
+  chargeback_lag_days: 1       # the bank debits a chargeback 1 banking day after it is raised
+  amount_tolerance_paise: 0    # how far off a bank amount may be and still count as matched
 
 flags:
   send_anonymous_usage_stats: false

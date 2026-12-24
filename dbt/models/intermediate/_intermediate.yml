@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: int_banking_calendar
+    description: >
+      One row per calendar day with is_banking_day and a running banking_day_number.
+      Closed: Sundays, 2nd and 4th Saturdays, and the days in the bank_holidays seed.
+    columns:
+      - name: calendar_date
+        data_tests: [unique, not_null]
+
+  - name: int_expected_settlement
+    description: >
+      What the bank SHOULD pay or take back for every sale, refund and chargeback in
+      our records: amount, fee, GST, net, and the banking day it should happen on.
+    columns:
+      - name: expected_settlement_date
+        description: The banking day the money should move. NULL would mean the calendar is too short.
+        data_tests: [not_null]
+      - name: expected_net_paise
+        data_tests: [not_null]
+
+  - name: int_bank_settlement_by_rrn
+    description: The bank's lines grouped to one row per (txn_type, rrn), with how many lines it sent.
+    columns:
+      - name: bank_lines
+        description: Normally 1. Two means a duplicate or a payment in two parts.

@@ -1,0 +1,38 @@
+version: 2
+
+# SEEDS: small reference tables kept as CSV files in git and loaded by `dbt build`.
+# This is the PIPELINE's own copy of the bank's rules, the way a real recon team
+# keeps the fee schedule from its bank agreement and the RBI holiday list.
+# The pipeline never reads the simulator's config: otherwise reconciliation would
+# agree with the simulator by construction and prove nothing.
+# tests/test_reference_data.py fails if these drift from config/settings.yaml.
+
+seeds:
+  - name: fee_rate_card
+    description: >
+      The fee (MDR) the bank may deduct per channel, plus GST on that fee and how many
+      banking days the bank takes to pay. UPI's mdr_rate is 0 because NPCI postponed
+      the UPI MDR (Oct 2026); when it goes live, set it to 0.0040.
+    config:
+      column_types:
+        channel: varchar
+        mdr_rate: decimal(6, 4)
+        free_up_to_paise: bigint
+        mdr_cap_paise: bigint
+        gst_rate: decimal(4, 2)
+        settlement_lag_days: integer
+    columns:
+      - name: channel
+        data_tests: [unique, not_null]
+      - name: mdr_cap_paise
+        description: Most the fee can be, in paise. Empty = no cap.
+
+  - name: bank_holidays
+    description: Bank holidays in Maharashtra (Mumbai) for the simulated period. No settlement on these days.
+    config:
+      column_types:
+        holiday_date: date
+        holiday_name: varchar
+    columns:
+      - name: holiday_date
+        data_tests: [unique, not_null]

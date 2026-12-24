@@ -26,3 +26,6 @@ transform:
 
 dbt-docs:
 	cd dbt && uv run dbt docs generate && uv run dbt docs serve
+
+evaluate:
+	uv run python -m payments_sim.evaluate

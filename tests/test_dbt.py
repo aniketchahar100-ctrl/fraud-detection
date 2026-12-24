@@ -11,20 +11,21 @@ import duckdb
 import pytest
 from dbt.cli.main import dbtRunner
 
+from payments_sim.evaluate import grade_recon
 from payments_sim.generate import generate, save
 from payments_sim.ingest import load_raw
 
 DBT_DIR = Path(__file__).resolve().parents[1] / "dbt"
 
 
-@pytest.fixture(scope="module")
-def built(tmp_path_factory, small_cfg):
-    folder = tmp_path_factory.mktemp("e2e")
-    # 3 weeks over Diwali: festival spikes, a bank holiday, refunds AND chargebacks all appear
-    tables = generate(small_cfg(days=21, per_day=300, start=date(2026, 10, 26)))
+def build_warehouse(folder: Path, tables: dict, bank_days: list[date] | None = None):
+    """Save the data, load it (all bank files, or only `bank_days`), run `dbt build`."""
     save(tables, folder)
     db = folder / "test.duckdb"
-    load_raw(folder, db)
+    if bank_days is None:
+        load_raw(folder, db)
+    for day in bank_days or []:
+        load_raw(folder, db, day=day)                   # one morning at a time
 
     os.environ["PAYMENTS_DB"] = str(db)                 # point dbt at the TEST database
     result = dbtRunner().invoke([
@@ -34,8 +35,14 @@ def built(tmp_path_factory, small_cfg):
     ])
     del os.environ["PAYMENTS_DB"]
     assert result.success, "dbt build failed: a model or a dbt test broke"
+    return duckdb.connect(str(db))      # same settings as dbt's own open connection (else DuckDB refuses)
 
-    con = duckdb.connect(str(db))      # same settings as dbt's own open connection (else DuckDB refuses)
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory, small_cfg):
+    # 3 weeks over Diwali: festival spikes, a bank holiday, refunds AND chargebacks all appear
+    tables = generate(small_cfg(days=21, per_day=300, start=date(2026, 10, 26)))
+    con = build_warehouse(tmp_path_factory.mktemp("e2e"), tables)
     yield {"con": con, "tables": tables}
     con.close()
 
@@ -148,3 +155,62 @@ def test_diwali_week_is_busier_than_the_week_after(built):
     diwali = k["2026-11-05":"2026-11-08"].mean()        # Dhanteras, Choti Diwali, Diwali
     after = k["2026-11-12":"2026-11-15"].mean()          # same weekdays, a week later
     assert diwali > 1.3 * after
+
+
+# ---------------------------------------------------------------- Phase 4: reconciliation
+def test_recon_finds_every_planted_break_and_nothing_else(built):
+    key = built["tables"]["recon_answer_key"]
+    breaks = df(built, "SELECT * FROM recon_breaks")
+    g = grade_recon(key, breaks)
+    assert g["planted"] > 0
+    assert g["recall"] == 1.0, g["per_type"]                     # found all of them, with the right label
+    assert g["precision"] == 1.0, g["false_alarm_rows"]          # and raised no false alarms
+    assert g["right_money"] == g["planted"]                      # with the right rupee amount
+
+
+def test_recon_dates_agree_with_the_answer_key(built):
+    key = built["tables"]["recon_answer_key"].set_index("rrn")
+    r = df(built, "SELECT * FROM recon_breaks WHERE txn_type = 'SALE'").set_index("rrn")
+    timed = key[key["break_type"].isin(["LATE", "PARTIAL", "MISSING", "AMOUNT_MISMATCH", "DUPLICATE"])]
+    assert (r.loc[timed.index, "expected_settlement_date"].dt.date == timed["expected_date"]).all()
+    late = key[key["break_type"].isin(["LATE", "PARTIAL"])]
+    assert (r.loc[late.index, "last_settlement_date"].dt.date == late["bank_date"]).all()
+    assert r.loc[late.index, "banking_days_late"].between(1, 3).all()
+
+
+def test_refunds_and_chargebacks_all_reconcile(built):
+    r = df(built, "SELECT txn_type, recon_status FROM recon_results WHERE txn_type <> 'SALE'")
+    assert len(r) == len(built["tables"]["refunds"]) + len(built["tables"]["chargebacks"])
+    assert (r["recon_status"] == "MATCHED").all()
+
+
+def test_break_money_signs_make_sense(built):
+    b = df(built, "SELECT recon_status, money_direction, break_value_paise FROM recon_breaks")
+    direction = b.groupby("recon_status")["money_direction"].unique().map(set)
+    assert direction["MISSING"] == {"SHORT_PAID"}
+    assert direction["DUPLICATE"] == {"OVER_PAID"}
+    assert direction["STATUS_MISMATCH"] == {"OVER_PAID"}
+    assert direction["LATE"] == {"TIMING_ONLY"}
+    assert (b["break_value_paise"] > 0).all()
+
+
+@pytest.fixture(scope="module")
+def half_loaded(tmp_path_factory, small_cfg):
+    """A week of payments, but only the FIRST TWO bank files have arrived so far."""
+    tables = generate(small_cfg(days=7, per_day=300))
+    days = sorted(tables["settlement"]["settlement_date"].unique())[:2]
+    con = build_warehouse(tmp_path_factory.mktemp("half"), tables, bank_days=days)
+    yield {"con": con, "as_of": days[-1]}
+    con.close()
+
+
+def test_not_due_yet_is_pending_not_missing(half_loaded):
+    """Before a payment's settlement day, its absence is normal: PENDING, never a break."""
+    r = df(half_loaded, "SELECT * FROM recon_results")
+    as_of = half_loaded["as_of"]
+    assert (r["as_of_date"].dt.date == as_of).all()
+    pending = r[r["recon_status"] == "PENDING"]
+    assert len(pending) > 0
+    assert (pending["expected_settlement_date"].dt.date > as_of).all()
+    missing = r[r["recon_status"] == "MISSING"]
+    assert (missing["expected_settlement_date"].dt.date <= as_of).all()

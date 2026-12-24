@@ -105,3 +105,41 @@ models:
         description: Chargebacks raised that day. fraud_chargebacks counts those claiming fraud.
       - name: payments_change_pct
         description: Change in number of payments versus the previous day, in percent (window function LAG).
+
+  - name: recon_results
+    description: >
+      RECONCILIATION. One row per (txn_type, rrn) seen in our records OR the bank's files,
+      comparing what we expected with what the bank did. recon_status says what happened;
+      anything other than MATCHED or PENDING is a break (is_break = true).
+    columns:
+      - name: recon_key
+        description: txn_type and RRN together ("SALE:630108204036"). A chargeback reuses its sale's RRN, so the RRN alone is not unique.
+        data_tests: [unique, not_null]
+      - name: recon_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["MATCHED", "PENDING", "MISSING", "DUPLICATE", "PARTIAL", "MULTIPLE_LINES",
+                         "AMOUNT_MISMATCH", "LATE", "STATUS_MISMATCH", "UNKNOWN_RRN"]
+      - name: difference_paise
+        description: bank_net_paise - expected_net_paise. Below 0 = we were short-paid; above 0 = we got too much.
+      - name: break_value_paise
+        description: >
+          The money at stake, always positive: what's missing or extra, or for LATE / PARTIAL
+          the amount that arrived late. 0 for MATCHED and PENDING.
+      - name: money_direction
+        description: SHORT_PAID, OVER_PAID or TIMING_ONLY (right money, wrong day). Empty when not a break.
+      - name: banking_days_late
+        description: For LATE and PARTIAL, how many banking days after the due day the (last) money came.
+      - name: days_overdue
+        description: For MISSING, calendar days between the due day and the latest bank file.
+      - name: as_of_date
+        description: Date of the latest bank file loaded. Anything due after it is PENDING, not MISSING.
+
+  - name: recon_breaks
+    description: Only the breaks from recon_results, biggest money first. The ops team's work queue.
+    columns:
+      - name: recon_key
+        data_tests: [unique, not_null]
+
