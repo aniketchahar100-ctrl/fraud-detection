@@ -44,14 +44,21 @@ def test_settled_after_payment_and_never_on_sunday(tables):
     assert not any(d.weekday() == 6 for d in s["settlement_date"])
 
 
+def test_upi_mdr_is_off_by_default(cfg):
+    """NPCI postponed the UPI MDR, so with the default settings UPI carries no fee."""
+    assert cfg["fees"]["upi_mdr_live"] is False
+    assert bank_fee_paise(50_000 * 100, "UPI", cfg) == (0, 0)
+
+
 @pytest.mark.parametrize("amount_rupees, method, expected_mdr_rupees", [
     (2000, "UPI", 0),          # up to ₹2,000: free
     (3000, "UPI", 12),         # 0.4% of 3,000
     (100000, "UPI", 300),      # 0.4% would be 400 -> capped at 300
     (1000, "CARD", 18),        # 1.8% of 1,000
 ])
-def test_fee_rules(cfg, amount_rupees, method, expected_mdr_rupees):
-    mdr, gst = bank_fee_paise(amount_rupees * 100, method, cfg)
+def test_fee_rules_when_upi_mdr_is_live(cfg, amount_rupees, method, expected_mdr_rupees):
+    live = {**cfg, "fees": {**cfg["fees"], "upi_mdr_live": True}}     # switch it on, just for this test
+    mdr, gst = bank_fee_paise(amount_rupees * 100, method, live)
     assert mdr == expected_mdr_rupees * 100
     assert gst == round(mdr * 0.18)
 

@@ -45,7 +45,9 @@ def bank_fee_paise(amount_paise: int, method: str, cfg: dict) -> tuple[int, int]
     """Return (mdr_paise, gst_paise) the bank deducts from one payment."""
     f = cfg["fees"]
     if method == "UPI":
-        if amount_paise <= f["upi_free_up_to"] * 100:
+        if not f["upi_mdr_live"]:
+            mdr = 0                                               # UPI MDR not in force (postponed by NPCI)
+        elif amount_paise <= f["upi_free_up_to"] * 100:
             mdr = 0                                               # small UPI payments are free
         else:
             mdr = min(amount_paise * f["upi_mdr"], f["upi_mdr_cap"] * 100)

@@ -50,10 +50,15 @@ def inject_fraud(cfg: dict, rng, payments: pd.DataFrame, customers: pd.DataFrame
                 return r
         raise RuntimeError("not enough unused payments to plant fraud; generate more data")
 
+    # An index: customer -> their payments, built once instead of searching
+    # every row each time we need one customer's history.
+    by_customer = {}
+    for r in rows:
+        by_customer.setdefault(r["customer_id"], []).append(r)
+
     def customer_payments(customer_id):
         """All of one customer's payments, oldest first."""
-        mine = [r for r in rows if r["customer_id"] == customer_id]
-        return sorted(mine, key=lambda r: r["created_at"])
+        return sorted(by_customer.get(customer_id, []), key=lambda r: r["created_at"])
 
     def stick(r, label, pattern):
         r["label"], r["pattern"] = label, pattern

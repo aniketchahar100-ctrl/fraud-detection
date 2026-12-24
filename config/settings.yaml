@@ -50,8 +50,13 @@ category_price:
 # ---- bank fees deducted in the settlement file
 fees:
   gst_rate: 0.18             # 18% GST on the fee (not on the payment)
-  upi_free_up_to: 2000       # rupees: UPI payments up to ₹2,000 have no fee
-  upi_mdr: 0.004             # 0.4% above ₹2,000 (rule since 15-Oct-2026)
+  # UPI MDR: a proposed 0.4% fee on merchant UPI payments above ₹2,000 (max ₹300).
+  # It was due on 15-Oct-2026, but NPCI POSTPONED it on 13-Oct-2026 until
+  # "after Diwali" and, as of Dec 2026, has not announced a new date.
+  # So it is OFF. Flip to true (and re-run) once NPCI notifies the date.
+  upi_mdr_live: false
+  upi_free_up_to: 2000       # rupees: UPI payments up to ₹2,000 would stay free
+  upi_mdr: 0.004             # 0.4% above ₹2,000 (when live)
   upi_mdr_cap: 300           # rupees: fee never more than ₹300
   card_mdr: 0.018            # cards: 1.8% (typical credit-card rate)
 
