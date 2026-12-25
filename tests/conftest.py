@@ -60,6 +60,7 @@ def built(tmp_path_factory, small_cfg, warehouse):
     5 weeks over Diwali: festival spikes, a bank holiday, refunds, chargebacks, fraud,
     and enough fraud disputes in the first weeks for the model to learn from."""
     tables = generate(small_cfg(days=35, per_day=600, start=date(2026, 10, 26)))
-    con = warehouse(tmp_path_factory.mktemp("e2e"), tables)
-    yield {"con": con, "tables": tables}
+    folder = tmp_path_factory.mktemp("e2e")
+    con = warehouse(folder, tables)
+    yield {"con": con, "tables": tables, "folder": folder, "db": folder / "test.duckdb"}
     con.close()

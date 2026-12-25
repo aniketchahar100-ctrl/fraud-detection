@@ -1,0 +1,7 @@
+# What Streamlit Community Cloud installs for this dashboard (it looks here before the repo root).
+# Only the dashboard's needs: the snapshot in dashboard/data/ is read with pandas + pyarrow,
+# charts are Altair. The pipeline's heavy tools (dbt, scikit-learn) are not needed here.
+streamlit==1.69.0
+altair==6.4.0
+pandas==3.1.2
+pyarrow==26.0.1

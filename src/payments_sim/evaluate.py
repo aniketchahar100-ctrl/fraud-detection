@@ -21,7 +21,7 @@ from .fraud_model import prepare, split_by_time, train
 
 
 def load_recon_breaks(db_path) -> pd.DataFrame:
-    con = duckdb.connect(str(db_path), read_only=True)
+    con = duckdb.connect(str(db_path))
     df = con.execute("SELECT * FROM recon_breaks").df()
     con.close()
     return df
@@ -130,7 +130,7 @@ def top_k(scores: pd.Series, k: int) -> pd.Series:
 
 def fraud_report(data_dir, db_path) -> dict:
     fraud_key = pd.read_csv(Path(data_dir) / "answer_key" / "fraud_labels.csv")
-    con = duckdb.connect(str(db_path), read_only=True)
+    con = duckdb.connect(str(db_path))
     df = load_fraud_features(con)
     is_test, first_test_day = split_by_time(df)
     alert_ids = set(con.execute("SELECT txn_id FROM fraud_alerts").df()["txn_id"])

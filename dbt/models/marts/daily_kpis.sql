@@ -44,6 +44,12 @@ select
     d.successful_payments,
     d.failed_payments,
     round(100.0 * d.successful_payments / d.total_payments, 2)      as success_rate_pct,
+    -- the counts behind each rate too: a rate over several days must be re-computed
+    -- from counts, never averaged (a quiet day would weigh as much as Diwali)
+    d.upi_payments,
+    d.upi_successful,
+    d.card_payments,
+    d.card_successful,
     round(100.0 * d.upi_successful / nullif(d.upi_payments, 0), 2)  as upi_success_rate_pct,
     round(100.0 * d.card_successful / nullif(d.card_payments, 0), 2) as card_success_rate_pct,
     d.value_paise,

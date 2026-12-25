@@ -1,0 +1,88 @@
+{
+  "generated_at": "2026-12-25 11:03 UTC",
+  "first_day": "2026-09-21",
+  "last_day": "2026-12-19",
+  "payments": 517425,
+  "recon_as_of": "2026-12-28",
+  "scorecard": {
+    "recon": {
+      "planted": 5593,
+      "reported": 5593,
+      "found": 5593,
+      "right_type": 5593,
+      "right_money": 5593,
+      "false_alarms": 0,
+      "recall": 1.0,
+      "precision": 1.0
+    },
+    "fraud": {
+      "first_test_day": "2026-11-20",
+      "test_payments": 164762,
+      "model_pr_auc": 0.7217152070703723,
+      "rules": {
+        "alerts": 1946,
+        "fraud": 1505,
+        "caught": 908,
+        "precision": 0.46659815005138744,
+        "recall": 0.6033222591362126,
+        "value_recall": 0.7142322559625458,
+        "lookalikes_flagged": 60,
+        "lookalikes": 468,
+        "recall_by_pattern": {
+          "burst": 0.64,
+          "impossible_travel": 0.923,
+          "new_device": 0.695,
+          "unusual_amount": 0.237
+        }
+      },
+      "model": {
+        "alerts": 1946,
+        "fraud": 1505,
+        "caught": 1093,
+        "precision": 0.5616649537512847,
+        "recall": 0.7262458471760798,
+        "value_recall": 0.5626467623161897,
+        "lookalikes_flagged": 116,
+        "lookalikes": 468,
+        "recall_by_pattern": {
+          "burst": 0.823,
+          "impossible_travel": 0.958,
+          "new_device": 0.944,
+          "unusual_amount": 0.1
+        }
+      },
+      "both": {
+        "alerts": 2765,
+        "fraud": 1505,
+        "caught": 1141,
+        "precision": 0.41265822784810124,
+        "recall": 0.7581395348837209,
+        "value_recall": 0.7589345695610605,
+        "lookalikes_flagged": 126,
+        "lookalikes": 468,
+        "recall_by_pattern": {
+          "burst": 0.823,
+          "impossible_travel": 0.993,
+          "new_device": 0.952,
+          "unusual_amount": 0.252
+        }
+      },
+      "oracle": {
+        "alerts": 1946,
+        "fraud": 1505,
+        "caught": 1126,
+        "precision": 0.578622816032888,
+        "recall": 0.748172757475083,
+        "value_recall": 0.5879825188149691,
+        "lookalikes_flagged": 153,
+        "lookalikes": 468,
+        "recall_by_pattern": {
+          "burst": 0.844,
+          "impossible_travel": 1.0,
+          "new_device": 0.984,
+          "unusual_amount": 0.1
+        }
+      }
+    }
+  }
+}

@@ -32,3 +32,11 @@ evaluate:
 
 fraud-model:
 	uv run python -m payments_sim.fraud_model
+
+export:
+	uv run python -m payments_sim.export
+
+dashboard:
+	uv run streamlit run dashboard/app.py
+
+.PHONY: export dashboard

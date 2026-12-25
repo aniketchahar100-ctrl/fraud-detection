@@ -9,8 +9,10 @@ wheels/
 # Virtual environments
 .venv
 
-# Generated data: rebuilt from config + seed, never committed
-data/
+# Generated data: rebuilt from config + seed, never committed.
+# The leading / means ONLY the top-level data/ folder: dashboard/data/ (the small
+# snapshot Streamlit Cloud serves) must be committed.
+/data/
 
 # Mac
 .DS_Store
