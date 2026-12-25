@@ -1,12 +1,232 @@
 # Payments Reconciliation & Fraud Detection Pipeline
 
-Synthetic Indian digital payments (UPI + cards) → reconciliation → fraud detection → dashboard.
+![CI](https://github.com/aniketchahar100-ctrl/payments-pipeline/actions/workflows/ci.yml/badge.svg)
 
-## Quickstart (Mac)
-```bash
-make setup   # install packages
-make data    # generate data/customers.csv, merchants.csv, payments.csv
-make test    # run automatic checks
+<!-- After deploying on Streamlit Community Cloud, add the link here:
+**[Live dashboard](https://your-app.streamlit.app)** -->
+
+An end-to-end data pipeline for Indian digital payments. It simulates 90 days of UPI and card
+payments, **reconciles every rupee against the bank's settlement files**, **flags fraud** with SQL
+rules and a machine-learning model, and shows the results on a dashboard. Mistakes and fraud are
+planted on purpose and recorded in an answer key that the pipeline never sees, so every result is
+graded, not guessed.
+
+| | Result |
+|---|---|
+| Payments simulated | 517,425 attempts at 150 merchants, 21 Sep to 19 Dec 2026 |
+| Reconciliation | **5,593 of 5,593** planted breaks found, with the right type and rupee amount, **0 false alarms** |
+| Fraud detection | Rules + model catch **75.8%** of fraud payments and **75.9%** of the stolen money, at about 92 alerts a day |
+| Quality | 125 Python tests, 121 dbt tests, 10 data-quality checks per bank file, CI on every push |
+| Rebuild | `make all` recreates everything from nothing in about 2 minutes |
+
+![Dashboard overview](docs/dashboard-overview.png)
+
+---
+
+## What it does
+
+1. **Simulate** a payments business: customers, merchants, UPI and card payments with realistic
+   peaks (evenings, salary days, Dasara, Dhanteras, Diwali), failures and retries, refunds,
+   chargebacks, and the bank's daily settlement files with T+1 / T+2 settlement on banking days only.
+2. **Ingest** each bank file into DuckDB through 10 data-quality checks. A bad file is quarantined,
+   not loaded, and loading the same file twice changes nothing.
+3. **Reconcile** our records against the bank's, line by line, and label every mismatch:
+   never paid, paid twice, paid in parts, wrong fee, paid late, or charged when we said the
+   payment failed. Each break carries its rupee value and what to do about it.
+4. **Detect fraud** with four explainable SQL rules and a gradient-boosted model trained on
+   chargebacks, the labels a real company actually has.
+5. **Serve** the results on a Streamlit dashboard; **orchestrate** it all with Dagster; **test** it
+   on every push with GitHub Actions.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph sim [Simulator]
+        G[Python + Faker<br/>seeded, configurable]
+    end
+    G --> O[(Our records<br/>payments, refunds,<br/>chargebacks)]
+    G --> B[(Bank settlement files<br/>one per banking day)]
+    G -.-> K[(Answer key<br/>planted breaks and fraud)]
+    O --> I[Ingest<br/>10 quality checks<br/>bad files quarantined]
+    B --> I
+    I --> W[(DuckDB)]
+    subgraph dbt [dbt]
+        S[staging] --> N[intermediate<br/>banking calendar,<br/>expected settlement,<br/>fraud features]
+        R[seeds<br/>fee rate card, holidays,<br/>city coordinates] --> N
+        N --> M[marts<br/>fact, dimensions, KPIs,<br/>recon, fraud alerts]
+    end
+    W --> S
+    N --> ML[Fraud model<br/>scikit-learn]
+    M --> X[Export<br/>0.6 MB Parquet]
+    ML --> X
+    X --> D[Streamlit dashboard]
+    K -.-> E[Grading<br/>precision and recall]
+    M -.-> E
+    ML -.-> E
 ```
 
-All settings (volumes, success rates, failure reasons, busy hours) live in `config/settings.yaml`.
+Solid lines are the pipeline; dashed lines are grading, which is the only code that reads the answer key.
+Dagster runs every box as an asset, with each dbt test as a check on its model:
+
+![Dagster asset lineage](docs/dagster-lineage.png)
+
+**Stack:** Python 3.12, uv, Faker, DuckDB, dbt-core + dbt-duckdb, scikit-learn, Dagster,
+Streamlit + Altair, pytest, ruff, GitHub Actions, Make. All free and open source.
+
+## Quick start
+
+Needs macOS or Linux, `make`, and [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`).
+
+```bash
+git clone https://github.com/aniketchahar100-ctrl/payments-pipeline.git
+cd payments-pipeline
+make all           # install, simulate, load, transform, model, grade, export (about 2 minutes)
+make dashboard     # the dashboard on http://localhost:8501
+make orchestrate   # Dagster on http://localhost:3000: lineage, runs, checks, daily schedule
+make help          # every command, one line each
+```
+
+Every rate (volumes, success rates, fees, refund and fraud rates, festival spikes) lives in
+[`config/settings.yaml`](config/settings.yaml), each with a comment saying what it means.
+
+---
+
+## Business findings
+
+### Reconciliation: 98.85% of lines matched; ₹70.14 lakh needed attention
+
+![Reconciliation page](docs/dashboard-reconciliation.png)
+
+| Break | Count | Money at stake | What it means |
+|---|---|---|---|
+| Charged, but we said failed | 1,629 | ₹26.46 lakh | The bank timed out, so we showed "failed", but the customer was debited |
+| Paid late | 1,399 | ₹22.67 lakh | Right money, after the banking day it was due |
+| Never paid | 933 | ₹12.39 lakh | Due, but missing from every bank file: the bank owes us |
+| Paid twice | 466 | ₹6.79 lakh | The bank paid the same payment twice |
+| Paid in parts | 466 | ₹1.65 lakh | Two parts on different days; the late part is the risk |
+| Wrong fee deducted | 700 | ₹17,331 | Small money, but a systematic billing error to dispute |
+
+- **The costliest break is a customer problem, not a bank problem.** When a UPI payment to a
+  merchant fails but the customer is debited, RBI requires the money back within T+5 days, or the
+  customer is owed ₹100 a day ([RBI, 2019](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11693)).
+  These rows are the first thing an ops team should clear.
+- **We hold more money than we should (₹33.25 lakh) than the bank owes us (₹12.57 lakh).**
+  Duplicates and debited-but-failed payments must be returned, not counted as revenue.
+- **Count and value tell different stories.** Wrong fees are 700 breaks but only ₹17,331. The work
+  queue is sorted by money so analysts start where it matters.
+- Every refund (17,498) and chargeback (1,380) reconciled exactly.
+
+### Fraud: rules and the model are strongest together
+
+![Fraud page](docs/dashboard-fraud.png)
+
+Graded on the most recent month (20 Nov to 19 Dec 2026, 164,762 payments, 1,505 of them fraud),
+with the rules and the model given the same review budget:
+
+| Approach | Alerts | Fraud caught | Stolen money caught | Precision |
+|---|---|---|---|---|
+| SQL rules | 1,946 | 60.3% | 71.4% | 46.7% |
+| ML model, same number of alerts | 1,946 | 72.6% | 56.3% | 56.2% |
+| **Rules + model** | 2,765 | **75.8%** | **75.9%** | 41.3% |
+| ML model with perfect labels (not possible in real life) | 1,946 | 74.8% | 58.8% | 57.9% |
+
+- **The model finds more fraud; the rules find more money.** The model catches 18% more fraud
+  payments, but big unusual-amount fraud is where the rules shine. Running both covers 76% of
+  fraud by count and by value.
+- **Unusual-amount fraud is the hardest (25% caught):** it hides among genuine electronics
+  purchases, which are large for everyone. Velocity, impossible-travel and new-device fraud are
+  82-99% caught.
+- **Learning from chargebacks costs only 2.2 points of recall.** Real fraud labels arrive weeks
+  late and cover only part of the fraud; a model trained on perfect labels would do barely better.
+- Model ranking quality (PR-AUC) is 0.72, against 0.009 for random guessing.
+
+### Operations
+
+- UPI succeeds more often than cards: **91.1% vs 86.1%** of attempts. Many customers retry within
+  a minute, which also inflates attempt counts.
+- The busiest day was **7 Nov (Choti Diwali): 8,869 attempts, 1.6x a typical day.**
+- Chargebacks only start arriving weeks after the first payments, so the model trains only on
+  payments old enough for their disputes to have come in.
+
+---
+
+## Design decisions and why
+
+| Decision | Why | Considered instead |
+|---|---|---|
+| **DuckDB** as the warehouse | Columnar and fast for analytics, a single file, zero setup, free | PostgreSQL: a server to run, slower for this workload |
+| **Money as whole paise** (integers), fees rounded half-up | Floating point can't hold 0.10 exactly, so totals drift; banks round half-up, Python's `round()` doesn't | Floats; decimals in Python |
+| **Bank files land as raw text**, typed only in dbt staging | What the bank sent is kept exactly; quality checks run on the raw text | Typing on load, which silently drops bad values |
+| **Quarantine bad files**, don't fail the whole load | One broken file shouldn't stop 71 good ones; the log says why it failed | All-or-nothing loads |
+| **Idempotent loads** via a load log | Re-running a morning's load is always safe | Hoping nobody runs it twice |
+| **The bank's rules as dbt seeds**, separate from the simulator's config | Reconciliation must not agree with the simulator by construction; a test fails if the two drift | Reading the simulator's settings |
+| **FULL OUTER JOIN**, one row per (transaction type, RRN) | Keeps lines only we have *and* lines only the bank has; a chargeback reuses its sale's RRN | LEFT JOIN, which loses the costliest break |
+| **PENDING** before MISSING | A payment due after the latest bank file isn't late yet; without this every morning raises false alarms | Flagging every unmatched line |
+| **Point-in-time fraud features** in one dbt model | Each feature uses only earlier payments, as a live check would; rules and model share one definition; a test proves no future data leaks in | Features computed separately per tool |
+| **Chargebacks as training labels**, time-based split | What a real company has; train on older months, test on the newest | Training on the answer key (leakage) |
+| **Compare rules and model at the same alert budget** | Fraud teams have fixed review capacity; precision at a fixed workload is the fair test | Accuracy, which a "nothing is fraud" model scores 99% on |
+| **Realistic normal behaviour** in the simulator: retries, second devices, trips, wrong locations | Without it, any new device or city change *is* fraud, and every metric is inflated | Clean synthetic data |
+| **The dashboard reads a 0.6 MB Parquet snapshot** | It deploys anywhere with only Streamlit installed; no database in the cloud | Connecting the dashboard to the warehouse |
+| **Dagster assets** with dbt models as assets and **blocking** graded checks | Lineage, schedules and run history; a failed check stops the run before the dashboard updates | Cron + scripts |
+| **uv lock file, fixed seed, `ORDER BY` before training** | The same commit always produces the same data, scores and numbers | Unpinned installs, unordered queries |
+
+---
+
+## Realism and calibration
+
+Volumes are scaled down from real Indian payments; rates and rules follow published sources.
+Anything that isn't published is marked as an assumption in `config/settings.yaml`.
+
+- **UPI scale:** in November 2026 UPI processed 24.72 billion transactions worth ₹31.13 lakh crore,
+  about ₹1,259 per payment ([Business Today, from NPCI data](https://www.businesstoday.in/latest/trends/photo/upi-in-november-about-9500-payments-every-second-and-a-record-824-million-a-day-570538-2026-12-01)).
+  Our average is ₹1,547 (median ₹577): merchant payments here include electronics, which pull the average up.
+- **UPI fees:** no MDR on UPI payments to merchants; a proposed 0.4% fee was postponed
+  ([Inc42](https://inc42.com/buzz/upi-transactions-fall-2-9-mom-to-24-72-bn-in-november/)). It is one switch in the config.
+- **Card fees:** 1.8% MDR plus 18% GST on the fee (an assumption at a typical rate).
+- **Bank holidays:** no settlement on Sundays, 2nd and 4th Saturdays, or Maharashtra's bank holidays:
+  2 Oct, 20 Oct, 10 Nov, 24 Nov and 25 Dec 2026 ([Keka](https://www.keka.com/compliance/public-holiday/maharashtra)).
+- **Failed-but-debited payments:** RBI's turnaround times for failed transactions
+  ([RBI circular, 2019](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11693)).
+- **Assumptions:** refund and chargeback rates by category, retry rates by failure reason,
+  festival spike sizes, fraud rates per 10,000 payments.
+
+## Testing
+
+- **125 Python tests** (`make test`): generator, settlement maths, each recon break type, refunds and
+  chargebacks, data-quality checks, a full end-to-end dbt build, reconciliation graded against the
+  answer key, fraud features that provably ignore the future, model reproducibility, every dashboard
+  page run headless, and the whole Dagster pipeline.
+- **121 dbt tests**: keys, relationships and accepted values, plus custom tests such as "every bank
+  rupee is accounted for" and "a refund never exceeds its payment".
+- **GitHub Actions** lints and tests on every push, then runs the full 90-day pipeline through Dagster.
+
+## Project layout
+
+```
+config/settings.yaml        every rate and assumption, commented
+src/payments_sim/           simulator, ingestion, fraud model, grading, export, Dagster definitions
+sql/checks/                 the 10 data-quality checks run on each bank file
+sql/*.sql                   exploration and report queries (run with duckdb)
+dbt/models/staging/         one clean view per raw table
+dbt/models/intermediate/    banking calendar, expected settlement, fraud features
+dbt/models/marts/           fact, dimensions, daily KPIs, recon results and breaks, fraud alerts
+dbt/seeds/                  fee rate card, bank holidays, city coordinates
+dbt/tests/                  custom data tests
+dashboard/                  the Streamlit app and its data snapshot
+tests/                      pytest suite
+.github/workflows/ci.yml    CI
+Makefile                    one command per step: make help
+```
+
+## Limitations and next steps
+
+- The data is synthetic. Production would read bank files from SFTP or an API, with one rate card per acquiring bank.
+- Daily batch only. Real-time fraud scoring would need streaming features at payment time.
+- A Dagster sensor could process each bank file the moment it lands, instead of a fixed schedule.
+- The fraud model's scores aren't calibrated probabilities, and there is no drift monitoring yet.
+- One currency and one bank; card fees don't vary by card type or merchant agreement.
+
+---
+
+Built by Aniket Singh Chahar.
