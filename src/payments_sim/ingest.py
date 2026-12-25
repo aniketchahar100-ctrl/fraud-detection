@@ -30,6 +30,8 @@ from pathlib import Path
 
 import duckdb
 
+from .config import PipelineError
+
 CHECKS_DIR = Path(__file__).resolve().parents[2] / "sql" / "checks"   # <project>/sql/checks
 
 OUR_TABLES = {
@@ -76,7 +78,7 @@ def check_schema_is_current(con) -> None:
     """A database made before TXN_TYPE existed can't take the new bank files. Say so clearly."""
     columns = {row[0] for row in con.execute("DESCRIBE raw_bank_settlement").fetchall()}
     if "TXN_TYPE" not in columns:
-        raise SystemExit("data/payments.duckdb was built by an older version of this project "
+        raise PipelineError("data/payments.duckdb was built by an older version of this project "
                          "(no TXN_TYPE column). Delete it and run `make ingest` again.")
 
 
@@ -163,7 +165,10 @@ def main() -> None:
     args = parser.parse_args()
 
     print("bank files:")
-    counts = load_raw(day=args.day)
+    try:
+        counts = load_raw(day=args.day)
+    except PipelineError as e:
+        raise SystemExit(str(e))
     print("\ntables in data/payments.duckdb:")
     for table, n in counts.items():
         print(f"  {table:<22} {n:>6,} rows")

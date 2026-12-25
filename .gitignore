@@ -21,3 +21,6 @@ wheels/
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
+
+# Dagster's run history and logs (made by `make orchestrate`)
+.dagster/

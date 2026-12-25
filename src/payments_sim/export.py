@@ -18,6 +18,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
+from .config import PipelineError
 from .evaluate import fraud_report, grade_recon, load_recon_breaks
 
 OUT_DIR = Path("dashboard/data")
@@ -124,13 +125,13 @@ def scorecard(data_dir, db_path) -> dict:
 def export(data_dir="data", db_path="data/payments.duckdb", out_dir=OUT_DIR) -> dict:
     db_path, out_dir = Path(db_path), Path(out_dir)
     if not db_path.exists():
-        raise SystemExit(f"{db_path} not found: run `make ingest`, `make transform` and `make fraud-model` first.")
+        raise PipelineError(f"{db_path} not found: run `make ingest`, `make transform` and `make fraud-model` first.")
     con = duckdb.connect(str(db_path))     # a plain connection, like dbt's: DuckDB refuses mixed modes in one process
     has_scores = con.execute("SELECT COUNT(*) FROM information_schema.tables "
                              "WHERE table_name = 'ml_fraud_scores'").fetchone()[0]
     if not has_scores:
         con.close()
-        raise SystemExit("no ML scores yet: run `make fraud-model` first.")
+        raise PipelineError("no ML scores yet: run `make fraud-model` first.")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     sizes = {}
@@ -154,7 +155,10 @@ def export(data_dir="data", db_path="data/payments.duckdb", out_dir=OUT_DIR) -> 
 
 
 def main() -> None:
-    sizes = export()
+    try:
+        sizes = export()
+    except PipelineError as e:
+        raise SystemExit(str(e))
     for name, (rows, size) in sizes.items():
         print(f"saved {OUT_DIR / name}.parquet  ({rows:,} rows, {size / 1024:,.0f} KB)")
     print(f"saved {OUT_DIR / 'summary.json'}")

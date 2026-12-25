@@ -1,0 +1,50 @@
+# Continuous integration: GitHub runs this on every push and pull request.
+# A red cross on a commit means something broke; the log says what.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:          # a "Run workflow" button on the Actions tab
+
+concurrency:                   # a newer push cancels the older run of the same branch
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install Python and the exact package versions in uv.lock
+        run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check .
+      - name: Test (unit tests plus end-to-end runs on small data)
+        run: uv run pytest -q
+
+  pipeline:
+    name: Full pipeline through Dagster
+    needs: test                # only worth running once the tests pass
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Run every asset and check on the full 90 days
+        # Fails if any step, dbt test or graded check (recon vs answer key, model vs chance) fails
+        run: uv run dagster job execute -m payments_sim.definitions -j full_pipeline
+      - name: Show the scorecard
+        run: uv run python -m payments_sim.evaluate

@@ -9,8 +9,16 @@ import pandas as pd
 import pytest
 from sklearn.metrics import average_precision_score
 
+from payments_sim.config import PipelineError
 from payments_sim.evaluate import grade_alerts, top_k
-from payments_sim.fraud_model import FEATURES, load_features, prepare, run, split_by_time, train
+from payments_sim.fraud_model import (
+    FEATURES,
+    load_features,
+    prepare,
+    run,
+    split_by_time,
+    train,
+)
 
 
 def df(con, sql):
@@ -99,7 +107,7 @@ def test_time_split_trains_on_the_past_only(built):
 
 def test_model_refuses_to_train_without_enough_disputes(truncated):
     """10 days of data: disputes take weeks to arrive, so there's almost nothing to learn from."""
-    with pytest.raises(SystemExit, match="disputed as fraud"):
+    with pytest.raises(PipelineError, match="disputed as fraud"):
         run(truncated)
 
 

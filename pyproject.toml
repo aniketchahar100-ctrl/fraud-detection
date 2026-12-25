@@ -5,6 +5,9 @@ description = "Synthetic Indian digital payments generator (UPI + cards)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "dagster>=1.13.35",
+    "dagster-dbt>=0.29.35",
+    "dagster-webserver>=1.13.35",
     "dbt-duckdb>=1.12.0",
     "duckdb>=2.0.1",
     "faker>=40.69.0",
@@ -24,4 +27,22 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "ruff>=0.17.8",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    # raised inside the dagster-dbt library itself, not by our code
+    "ignore:AssetExecutionContext.op is deprecated:DeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["dbt"]
+
+[tool.ruff.lint]
+# pyflakes (F: unused imports, undefined names), pycodestyle errors and warnings (E, W),
+# import order (I). Long lines of prose in the dashboard are fine, so E501 is off.
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

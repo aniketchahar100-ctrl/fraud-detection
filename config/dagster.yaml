@@ -1,0 +1,4 @@
+# Dagster's own settings, copied into .dagster/ by `make orchestrate`.
+# Run history, logs and schedules are kept in .dagster/ (not committed).
+telemetry:
+  enabled: false

@@ -5,6 +5,7 @@ from datetime import date
 import duckdb
 import pytest
 
+from payments_sim.config import PipelineError
 from payments_sim.generate import generate, save
 from payments_sim.ingest import load_raw
 
@@ -59,7 +60,7 @@ def test_an_old_database_gives_a_clear_message(tmp_path, small_cfg):
     con = duckdb.connect(str(tmp_path / "old.duckdb"))
     con.execute("CREATE TABLE raw_bank_settlement (SETTLEMENT_DATE VARCHAR, RRN VARCHAR)")
     con.close()
-    with pytest.raises(SystemExit, match="Delete it"):
+    with pytest.raises(PipelineError, match="Delete it"):
         load_raw(tmp_path, tmp_path / "old.duckdb")
 
 

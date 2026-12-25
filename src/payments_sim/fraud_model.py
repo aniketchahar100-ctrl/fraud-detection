@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier
 
+from .config import PipelineError
+
 # Columns from int_payment_features the model may use. NOT is_success: in real time
 # we score a payment BEFORE we know whether it succeeds.
 NUMERIC = ["amount_paise", "amount_vs_typical", "payments_last_10min", "payments_last_24h",
@@ -93,7 +95,7 @@ def run(con) -> tuple[pd.DataFrame, pd.Timestamp]:
     is_test, first_test_day = split_by_time(df)
     x, y = prepare(df), df["disputed_as_fraud"]
     if y[~is_test].sum() < MIN_DISPUTES:
-        raise SystemExit(f"only {int(y[~is_test].sum())} payments before {first_test_day.date()} were "
+        raise PipelineError(f"only {int(y[~is_test].sum())} payments before {first_test_day.date()} were "
                          f"disputed as fraud; need {MIN_DISPUTES}+ to learn from. Generate more days of data.")
     model = train(x[~is_test], y[~is_test])
     save_scores(con, df, model.predict_proba(x)[:, 1], is_test)
@@ -102,8 +104,12 @@ def run(con) -> tuple[pd.DataFrame, pd.Timestamp]:
 
 def main(db_path="data/payments.duckdb") -> None:
     con = duckdb.connect(str(db_path))
-    trained_on, first_test_day = run(con)
-    con.close()
+    try:
+        trained_on, first_test_day = run(con)
+    except PipelineError as e:
+        raise SystemExit(str(e))
+    finally:
+        con.close()
     y = trained_on["disputed_as_fraud"]
 
     print(f"trained on {len(trained_on):,} payments before {first_test_day.date()} "
