@@ -72,16 +72,16 @@ def test_every_page_runs(app, page):
 
 def test_overview_totals_match_the_pipeline(app, built):
     metrics = {m.label: m.value for m in app.metric}
-    assert metrics["Payment attempts"] == f"{len(built['tables']['payments']):,}"
+    assert metrics["Attempts"] == f"{len(built['tables']['payments']):,}"
     assert metrics["Chargebacks"] == f"{len(built['tables']['chargebacks']):,}"
 
 
 def test_date_filter_narrows_the_overview(app):
-    before = {m.label: m.value for m in app.metric}["Payment attempts"]
+    before = {m.label: m.value for m in app.metric}["Attempts"]
     lo, hi = app.slider[0].value
     app.slider[0].set_value((lo, lo)).run()          # a single day
     assert not app.exception
-    after = {m.label: m.value for m in app.metric}["Payment attempts"]
+    after = {m.label: m.value for m in app.metric}["Attempts"]
     assert int(after.replace(",", "")) < int(before.replace(",", ""))
 
 

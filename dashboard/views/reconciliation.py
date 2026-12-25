@@ -33,11 +33,11 @@ st.caption(f"Our records against the bank's settlement files, one line at a time
 lines = results["lines"].sum()
 matched = results.loc[results["recon_status"] == "MATCHED", "lines"].sum()
 c = st.columns(4)
-c[0].metric("Lines reconciled", num(lines), border=True)
-c[1].metric("Matched exactly", pct(matched / lines, 2), border=True,
+c[0].metric("Lines reconciled", num(lines), border=True, height="stretch")
+c[1].metric("Matched exactly", pct(matched / lines, 2), border=True, height="stretch",
             help="Right amount, on the right banking day.")
-c[2].metric("Breaks to resolve", num(len(breaks)), border=True)
-c[3].metric("Money at stake", inr(breaks["break_value_paise"].sum()), border=True,
+c[2].metric("Breaks to resolve", num(len(breaks)), border=True, height="stretch")
+c[3].metric("Money at stake", inr(breaks["break_value_paise"].sum()), border=True, height="stretch",
             help="Missing or extra money, or for late payments the amount that came late.")
 st.success(f"Graded against the answer key: found {num(score['right_type'])} of {num(score['planted'])} "
            f"planted mistakes with the right type and amount, and {num(score['false_alarms'])} false alarms.",
@@ -48,7 +48,7 @@ d = breaks.groupby("money_direction")["break_value_paise"].agg(["sum", "count"])
 c = st.columns(3)
 for col, key in zip(c, ["SHORT_PAID", "OVER_PAID", "TIMING_ONLY"]):
     value, count = (d.loc[key, "sum"], d.loc[key, "count"]) if key in d.index else (0, 0)
-    col.metric(DIRECTION_NAMES[key], inr(value), border=True, help=f"{num(count)} breaks")
+    col.metric(DIRECTION_NAMES[key], inr(value), border=True, height="stretch", help=f"{num(count)} breaks")
 
 # ---- what kind of breaks
 by_type = (breaks.groupby(["recon_status", "break_type"])

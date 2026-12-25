@@ -1,9 +1,8 @@
 # Payments Reconciliation & Fraud Detection Pipeline
 
-![CI](https://github.com/aniketchahar100-ctrl/payments-pipeline/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/aniketchahar100-ctrl/fraud-detection/actions/workflows/ci.yml/badge.svg)
 
-<!-- After deploying on Streamlit Community Cloud, add the link here:
-**[Live dashboard](https://your-app.streamlit.app)** -->
+**[Live dashboard](https://fraud-detection-qkhxyrnih7yc5zgdz3hqz3.streamlit.app/)**
 
 An end-to-end data pipeline for Indian digital payments. It simulates 90 days of UPI and card
 payments, **reconciles every rupee against the bank's settlement files**, **flags fraud** with SQL
@@ -79,8 +78,8 @@ Streamlit + Altair, pytest, ruff, GitHub Actions, Make. All free and open source
 Needs macOS or Linux, `make`, and [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`).
 
 ```bash
-git clone https://github.com/aniketchahar100-ctrl/payments-pipeline.git
-cd payments-pipeline
+git clone https://github.com/aniketchahar100-ctrl/fraud-detection.git
+cd fraud-detection
 make all           # install, simulate, load, transform, model, grade, export (about 2 minutes)
 make dashboard     # the dashboard on http://localhost:8501
 make orchestrate   # Dagster on http://localhost:3000: lineage, runs, checks, daily schedule

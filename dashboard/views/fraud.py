@@ -34,13 +34,13 @@ st.caption(f"Four SQL rules and a machine-learning model, graded on the latest m
 # ---- headline: what the fraud team runs, rules + model
 both = f["both"]
 c = st.columns(4)
-c[0].metric("Fraud payments caught", pct(both["recall"]), border=True,
+c[0].metric("Fraud payments caught", pct(both["recall"]), border=True, height="stretch",
             help=f"{num(both['caught'])} of {num(both['fraud'])} fraud payments in the test month.")
-c[1].metric("Stolen money caught", pct(both["value_recall"]), border=True,
+c[1].metric("Stolen money caught", pct(both["value_recall"]), border=True, height="stretch",
             help="Share of the rupees in fraud payments that were flagged.")
-c[2].metric("Alerts that were fraud", pct(both["precision"]), border=True,
+c[2].metric("Alerts that were fraud", pct(both["precision"]), border=True, height="stretch",
             help="Precision: of every 100 alerts reviewed, how many were really fraud.")
-c[3].metric("Alerts per day to review", f"{both['alerts'] / test_days:.0f}", border=True,
+c[3].metric("Alerts per day to review", f"{both['alerts'] / test_days:.0f}", border=True, height="stretch",
             help=f"{num(both['alerts'])} alerts over {test_days} days.")
 st.caption("These are for rules and model together, the setup real fraud teams run.")
 

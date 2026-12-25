@@ -35,14 +35,14 @@ if k.empty:
 
 # ---- headline numbers
 c = st.columns(5)
-c[0].metric("Payment attempts", num(k["total_payments"].sum()), border=True,
+c[0].metric("Attempts", num(k["total_payments"].sum()), border=True, height="stretch",
             help="Every try counts, including retries after a failure.")
-c[1].metric("Success rate", pct(k["successful_payments"].sum() / k["total_payments"].sum()), border=True)
-c[2].metric("Value paid", inr(k["value_paise"].sum()), border=True,
+c[1].metric("Success rate", pct(k["successful_payments"].sum() / k["total_payments"].sum()), border=True, height="stretch")
+c[2].metric("Value paid", inr(k["value_paise"].sum()), border=True, height="stretch",
             help="Value of successful payments. 1 crore (Cr) = 1,00,00,000 rupees; 1 lakh (L) = 1,00,000.")
-c[3].metric("Refunded", inr(k["refunds_paise"].sum()), border=True,
+c[3].metric("Refunded", inr(k["refunds_paise"].sum()), border=True, height="stretch",
             help=f"{num(k['refunds'].sum())} refunds, counted on the day the money went back.")
-c[4].metric("Chargebacks", num(k["chargebacks"].sum()), border=True,
+c[4].metric("Chargebacks", num(k["chargebacks"].sum()), border=True, height="stretch",
             help="Customers disputing a payment through their bank.")
 
 # ---- volume over time
