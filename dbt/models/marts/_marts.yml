@@ -143,3 +143,22 @@ models:
       - name: recon_key
         data_tests: [unique, not_null]
 
+  - name: fraud_alerts
+    description: >
+      FRAUD ALERTS from four explainable SQL rules (thresholds are vars in dbt_project.yml).
+      One row per payment breaking at least one rule; `reasons` says which, and the evidence
+      columns say why. The ML model's scores are in ml_fraud_scores (written by `make fraud-model`).
+    columns:
+      - name: txn_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_transactions')
+                field: txn_id
+      - name: rules_hit
+        description: How many of the 4 rules this payment broke (1-4).
+      - name: reasons
+        description: The rules broken, e.g. "VELOCITY, NEW_DEVICE".
+

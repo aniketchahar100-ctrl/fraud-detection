@@ -61,6 +61,26 @@ failure_reasons:              # reason: share among that method's failures
     Do not honour: 0.15
     Expired card: 0.10
 
+# ---- normal behaviour that LOOKS a bit like fraud (not labelled: in real data it's just normal)
+# The rates are our assumptions; NPCI/RBI don't publish them.
+behaviour:
+  max_retries: 2                  # a customer tries a failed payment again at most twice...
+  retry_delay_seconds: [15, 240]  # ...15 seconds to 4 minutes later
+  retry_rate:                     # chance of trying again, by why it failed
+    Wrong UPI PIN: 0.85           # a typo: just re-enter the PIN
+    Bank timeout: 0.70            # (and if the money WAS taken, they've now paid twice)
+    OTP not completed: 0.60
+    Collect request expired: 0.50
+    Do not honour: 0.30
+    Insufficient funds: 0.25      # won't work until they add money
+    Expired card: 0.05
+  second_device_share: 0.20       # customers who also pay from a laptop or tablet...
+  second_device_use: 0.25         # ...for about a quarter of their payments
+  traveller_share: 0.10           # customers who take one trip in the window...
+  trip_days: [2, 6]               # ...for 2-6 days
+  min_travel_hours: 3             # travel takes hours: no home payment just before or after a trip
+  location_error_rate: 0.002      # payments whose recorded city is wrong (IP/GPS lookup error)
+
 # ---- merchant categories: typical (median) amount in rupees, and spread
 category_price:
   Groceries: {median: 400, spread: 0.7}

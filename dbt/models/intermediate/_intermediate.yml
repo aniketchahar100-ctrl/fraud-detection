@@ -25,3 +25,23 @@ models:
     columns:
       - name: bank_lines
         description: Normally 1. Two means a duplicate or a payment in two parts.
+
+  - name: int_city_distances
+    description: Straight-line km between every pair of cities (haversine), from the city_coordinates seed.
+
+  - name: int_payment_features
+    description: >
+      FRAUD FEATURES, one row per payment attempt, shared by the SQL rules and the ML model.
+      Point-in-time: every column uses only earlier payments, never later ones.
+    columns:
+      - name: txn_id
+        data_tests: [unique, not_null]
+      - name: amount_vs_typical
+        description: This amount / the customer's median earlier successful payment. Empty until they have 3.
+      - name: payments_last_10min
+        description: How many OTHER payments the customer made in the 10 minutes before this one.
+      - name: is_new_device
+        description: First time this device is seen for a customer who already has history.
+      - name: implied_speed_kmh
+        description: km between this and the previous payment's city / hours between them. Empty if same city.
+

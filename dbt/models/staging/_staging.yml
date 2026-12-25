@@ -32,6 +32,12 @@ models:
         data_tests: [not_null]
       - name: amount_paise
         data_tests: [not_null]
+      - name: customer_id
+        data_tests: [not_null]
+      - name: device_id                 # fraud checks compare devices: a blank one would hide fraud
+        data_tests: [not_null]
+      - name: payment_city
+        data_tests: [not_null]
 
   - name: stg_bank_settlement
     description: >

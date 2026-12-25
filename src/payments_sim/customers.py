@@ -17,5 +17,9 @@ def make_customers(cfg: dict, rng, fake) -> pd.DataFrame:
             "device_id": f"dev_{rng.randint(0, 16**8 - 1):08x}",   # their phone
             "payment_method": weighted_pick(rng, cfg["payment_method_mix"]),   # their habit
             "activity": min(activity, cfg["activity_cap"]),      # few heavy users (capped)
+            # Some people also pay from a laptop or tablet. Kept in memory only: our
+            # customer records (customers.csv) know just the registered phone.
+            "second_device_id": (f"dev_{rng.randint(0, 16**8 - 1):08x}"
+                                 if rng.random() < cfg["behaviour"]["second_device_share"] else None),
         })
     return pd.DataFrame(rows)

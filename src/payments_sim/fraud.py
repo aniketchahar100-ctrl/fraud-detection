@@ -117,9 +117,12 @@ def inject_fraud(cfg: dict, rng, payments: pd.DataFrame, customers: pd.DataFrame
             continue                                     # too soon after a home payment to be a real trip
         trip_city = rng.choice([c for c in cfg["cities"] if c != home[r["customer_id"]]])
         trip_end = r["created_at"] + timedelta(days=rng.randint(1, 3))
-        for p in mine:
-            if r["created_at"] <= p["created_at"] <= trip_end:
-                p["city"] = trip_city
+        on_trip = [p for p in mine if r["created_at"] <= p["created_at"] <= trip_end]
+        after = [p for p in mine if p["created_at"] > trip_end]
+        if after and after[0]["created_at"] - on_trip[-1]["created_at"] < timedelta(hours=3):
+            continue                                     # back home too soon to be a real trip
+        for p in on_trip:
+            p["city"] = trip_city
         stick(r, "LOOKALIKE", "real_trip")
 
     # 7. BIG PURCHASE: one genuine 5-15x purchase, at home, on their usual phone

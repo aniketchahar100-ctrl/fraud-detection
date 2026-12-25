@@ -52,3 +52,10 @@ def test_calendar_rules_match(cfg):
     assert s["closed_weekdays"] == [6] and s["second_fourth_saturday_closed"] is True
     dbt_vars = yaml.safe_load(open(DBT / "dbt_project.yml"))["vars"]
     assert dbt_vars["chargeback_lag_days"] == s["chargeback_lag_days"]
+
+
+def test_city_coordinates_cover_every_city(cfg):
+    with open(DBT / "seeds" / "city_coordinates.csv") as f:
+        cities = {row["city"] for row in csv.DictReader(f)}
+    assert cities == set(cfg["cities"])
+

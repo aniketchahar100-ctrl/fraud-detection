@@ -1,18 +1,23 @@
 """Grade the pipeline against the answer key.   Run: make evaluate
 
-The answer key (data/answer_key/) lists every mistake the simulator planted.
-The pipeline never sees it. Here, and ONLY here, we compare the two:
+The answer key (data/answer_key/) lists every mistake and every fraud the
+simulator planted. The pipeline never sees it. Here, and ONLY here, we compare:
 
-- recall:    of the breaks we planted, how many did reconciliation find?
-- precision: of the breaks reconciliation reported, how many were real?
-- type:      did it give each break the RIGHT label (DUPLICATE vs PARTIAL...)?
-- money:     does its ₹ amount agree with the answer key?
+- recall:    of what we planted, how much did the pipeline find?
+- precision: of what the pipeline flagged, how much was real?
+
+Reconciliation is graded on type and ₹ amount too. Fraud is graded for the SQL
+rules and for the ML model, on the same recent month and the same number of alerts.
 """
 
 from pathlib import Path
 
 import duckdb
 import pandas as pd
+from sklearn.metrics import average_precision_score
+
+from .fraud_model import load_features as load_fraud_features
+from .fraud_model import prepare, split_by_time, train
 
 
 def load_recon_breaks(db_path) -> pd.DataFrame:
@@ -86,12 +91,111 @@ def print_recon_report(g: dict, breaks: pd.DataFrame) -> None:
     print(money.sort_values("breaks", ascending=False).to_string())
 
 
+# ======================================================================== FRAUD
+def grade_alerts(fraud_key: pd.DataFrame, payments: pd.DataFrame, flagged: pd.Series) -> dict:
+    """How good is a set of alerts? `payments` = everyone we could have flagged
+    (txn_id, amount_paise), `flagged` = True/False for each of them."""
+    fraud_ids = set(fraud_key.loc[fraud_key["label"] == "FRAUD", "txn_id"])
+    lookalike_ids = set(fraud_key.loc[fraud_key["label"] == "LOOKALIKE", "txn_id"])
+    is_fraud = payments["txn_id"].isin(fraud_ids).to_numpy()
+    flagged = flagged.to_numpy()
+    caught = is_fraud & flagged
+    patterns = fraud_key[fraud_key["label"] == "FRAUD"].set_index("txn_id")["pattern"]
+    in_scope = patterns[patterns.index.isin(payments["txn_id"])]
+    caught_ids = set(payments.loc[caught, "txn_id"])
+    return {
+        "alerts": int(flagged.sum()),
+        "fraud": int(is_fraud.sum()),
+        "caught": int(caught.sum()),
+        "precision": caught.sum() / flagged.sum() if flagged.sum() else 0.0,
+        "recall": caught.sum() / is_fraud.sum() if is_fraud.sum() else 0.0,
+        # money: of the rupees stolen, how much did we stop?
+        "value_recall": (payments.loc[caught, "amount_paise"].sum()
+                         / payments.loc[is_fraud, "amount_paise"].sum()) if is_fraud.sum() else 0.0,
+        # innocent look-alikes (new phone, real trip, big purchase) wrongly flagged
+        "lookalikes_flagged": int(payments.loc[flagged, "txn_id"].isin(lookalike_ids).sum()),
+        "lookalikes": int(payments["txn_id"].isin(lookalike_ids).sum()),
+        "recall_by_pattern": (pd.Series(in_scope.index.isin(caught_ids), index=in_scope.index)
+                              .groupby(in_scope).mean().round(3).to_dict()),
+    }
+
+
+def top_k(scores: pd.Series, k: int) -> pd.Series:
+    """Flag the k highest scores: 'review the riskiest k payments', the same workload as the rules.
+    Ties are broken by position (keep="first"), so the result is always the same."""
+    flagged = pd.Series(False, index=scores.index)
+    flagged[scores.nlargest(k, keep="first").index] = True
+    return flagged
+
+
+def fraud_report(data_dir, db_path) -> dict:
+    fraud_key = pd.read_csv(Path(data_dir) / "answer_key" / "fraud_labels.csv")
+    con = duckdb.connect(str(db_path), read_only=True)
+    df = load_fraud_features(con)
+    is_test, first_test_day = split_by_time(df)
+    alert_ids = set(con.execute("SELECT txn_id FROM fraud_alerts").df()["txn_id"])
+    has_scores = con.execute("SELECT count(*) FROM information_schema.tables "
+                             "WHERE table_name = 'ml_fraud_scores'").fetchone()[0] > 0
+    scores = (con.execute("SELECT txn_id, fraud_score FROM ml_fraud_scores").df()
+              if has_scores else None)
+    con.close()
+
+    test = df[is_test].reset_index(drop=True)
+    rules = grade_alerts(fraud_key, test, test["txn_id"].isin(alert_ids))
+    results = {"first_test_day": first_test_day, "test_payments": len(test), "rules": rules}
+
+    if scores is not None:
+        s = test[["txn_id"]].merge(scores, on="txn_id", how="left")["fraud_score"]
+        results["model"] = grade_alerts(fraud_key, test, top_k(s, rules["alerts"]))
+        # What real teams run: the rules (known patterns, clear reasons) PLUS the model's top picks
+        results["both"] = grade_alerts(fraud_key, test,
+                                       test["txn_id"].isin(alert_ids) | top_k(s, rules["alerts"]))
+        results["model_pr_auc"] = average_precision_score(test["txn_id"].isin(
+            fraud_key.loc[fraud_key["label"] == "FRAUD", "txn_id"]), s)
+
+        # The "perfect labels" comparison: the same model trained on the ANSWER KEY.
+        # Impossible in real life; it shows how much the noisy, late dispute labels cost us.
+        true_y = df["txn_id"].isin(fraud_key.loc[fraud_key["label"] == "FRAUD", "txn_id"])
+        x = prepare(df)
+        oracle = train(x[~is_test], true_y[~is_test])
+        o = pd.Series(oracle.predict_proba(x[is_test])[:, 1])
+        results["oracle"] = grade_alerts(fraud_key, test, top_k(o, rules["alerts"]))
+    return results
+
+
+def print_fraud_report(r: dict) -> None:
+    print(f"\nFRAUD DETECTION vs ANSWER KEY  (test month: {r['first_test_day'].date()} onwards, "
+          f"{r['test_payments']:,} payments)")
+    rows = {"SQL rules": r["rules"]}
+    if "model" in r:
+        rows["ML model (same no. of alerts)"] = r["model"]
+        rows["rules + model together"] = r["both"]
+        rows["ML model, perfect labels*"] = r["oracle"]
+    table = pd.DataFrame({
+        name: {"alerts": g["alerts"], "fraud caught": f"{g['caught']:,} of {g['fraud']:,}",
+               "precision": f"{g['precision']:.1%}", "recall": f"{g['recall']:.1%}",
+               "₹ recall": f"{g['value_recall']:.1%}",
+               "look-alikes flagged": f"{g['lookalikes_flagged']} of {g['lookalikes']}"}
+        for name, g in rows.items()}).T
+    print(table.to_string())
+    print("\nrecall by fraud pattern:")
+    print(pd.DataFrame({name: g["recall_by_pattern"] for name, g in rows.items()}).to_string())
+    if "model" in r:
+        print(f"\nML model PR-AUC: {r['model_pr_auc']:.3f}  (1.0 = perfect ranking; "
+              f"random would be {r['rules']['fraud'] / r['test_payments']:.3f})")
+        print("* trained on the answer key instead of disputes: impossible in real life,")
+        print("  it shows how much the late, incomplete dispute labels cost us.")
+    else:
+        print("\n(no ML scores yet: run `make fraud-model` to compare the model with the rules)")
+
+
 def main(data_dir="data", db_path="data/payments.duckdb") -> None:
     if not Path(db_path).exists():
         raise SystemExit(f"{db_path} not found: run `make ingest` and `make transform` first.")
     answer_key = pd.read_csv(Path(data_dir) / "answer_key" / "recon_breaks.csv", dtype={"rrn": str})
     breaks = load_recon_breaks(db_path)
     print_recon_report(grade_recon(answer_key, breaks), breaks)
+    print_fraud_report(fraud_report(data_dir, db_path))
 
 
 if __name__ == "__main__":

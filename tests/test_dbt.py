@@ -3,48 +3,11 @@ what the generator KNOWS is true. This is the strongest test in the project:
 if any step in between gets a single paisa wrong, it fails.
 """
 
-import os
-from datetime import date
-from pathlib import Path
 
-import duckdb
 import pytest
-from dbt.cli.main import dbtRunner
 
 from payments_sim.evaluate import grade_recon
-from payments_sim.generate import generate, save
-from payments_sim.ingest import load_raw
-
-DBT_DIR = Path(__file__).resolve().parents[1] / "dbt"
-
-
-def build_warehouse(folder: Path, tables: dict, bank_days: list[date] | None = None):
-    """Save the data, load it (all bank files, or only `bank_days`), run `dbt build`."""
-    save(tables, folder)
-    db = folder / "test.duckdb"
-    if bank_days is None:
-        load_raw(folder, db)
-    for day in bank_days or []:
-        load_raw(folder, db, day=day)                   # one morning at a time
-
-    os.environ["PAYMENTS_DB"] = str(db)                 # point dbt at the TEST database
-    result = dbtRunner().invoke([
-        "build", "--quiet",
-        "--project-dir", str(DBT_DIR), "--profiles-dir", str(DBT_DIR),
-        "--target-path", str(folder / "target"), "--log-path", str(folder / "logs"),
-    ])
-    del os.environ["PAYMENTS_DB"]
-    assert result.success, "dbt build failed: a model or a dbt test broke"
-    return duckdb.connect(str(db))      # same settings as dbt's own open connection (else DuckDB refuses)
-
-
-@pytest.fixture(scope="module")
-def built(tmp_path_factory, small_cfg):
-    # 3 weeks over Diwali: festival spikes, a bank holiday, refunds AND chargebacks all appear
-    tables = generate(small_cfg(days=21, per_day=300, start=date(2026, 10, 26)))
-    con = build_warehouse(tmp_path_factory.mktemp("e2e"), tables)
-    yield {"con": con, "tables": tables}
-    con.close()
+from payments_sim.generate import generate
 
 
 def df(built, sql):
@@ -195,11 +158,11 @@ def test_break_money_signs_make_sense(built):
 
 
 @pytest.fixture(scope="module")
-def half_loaded(tmp_path_factory, small_cfg):
+def half_loaded(tmp_path_factory, small_cfg, warehouse):
     """A week of payments, but only the FIRST TWO bank files have arrived so far."""
     tables = generate(small_cfg(days=7, per_day=300))
     days = sorted(tables["settlement"]["settlement_date"].unique())[:2]
-    con = build_warehouse(tmp_path_factory.mktemp("half"), tables, bank_days=days)
+    con = warehouse(tmp_path_factory.mktemp("half"), tables, bank_days=days)
     yield {"con": con, "as_of": days[-1]}
     con.close()
 

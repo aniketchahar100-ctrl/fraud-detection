@@ -36,3 +36,15 @@ seeds:
     columns:
       - name: holiday_date
         data_tests: [unique, not_null]
+
+  - name: city_coordinates
+    description: City centre latitude/longitude, to work out how far apart two payments were.
+    config:
+      column_types:
+        city: varchar
+        latitude: double
+        longitude: double
+    columns:
+      - name: city
+        data_tests: [unique, not_null]
+

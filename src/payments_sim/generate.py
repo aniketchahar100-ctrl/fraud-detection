@@ -67,6 +67,8 @@ def save(tables: dict[str, pd.DataFrame], out_dir: str | Path = "data") -> None:
         print(f"removed {old_db} (it held the previous data; rebuild it with `make ingest`)")
     for name in ["customers", "merchants", "payments", "refunds", "chargebacks"]:   # OUR records
         df = tables[name]
+        if name == "customers":
+            df = df.drop(columns=["second_device_id"])  # our records only know the registered phone
         df.to_csv(out / f"{name}.csv", index=False)
         print(f"saved {out / f'{name}.csv'}  ({len(df):,} rows)")
     n_files = save_bank_files(tables["settlement"], out / "bank")  # the BANK's records

@@ -29,3 +29,6 @@ dbt-docs:
 
 evaluate:
 	uv run python -m payments_sim.evaluate
+
+fraud-model:
+	uv run python -m payments_sim.fraud_model

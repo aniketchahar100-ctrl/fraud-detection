@@ -83,3 +83,9 @@ def test_generated_days_follow_the_calendar(small_cfg):
     p = generate(small_cfg(days=8, per_day=400, start=date(2026, 11, 6)))["payments"]
     per_day = p.groupby(p["created_at"].dt.date).size()
     assert per_day[date(2026, 11, 6)] > 1.3 * per_day[date(2026, 11, 13)]
+
+
+def test_every_payment_has_a_device_and_a_city(tables):
+    p = tables["payments"]
+    assert p["device_id"].notna().all() and p["city"].notna().all()
+    assert p["device_id"].str.fullmatch(r"dev_[0-9a-f]{8}").all()

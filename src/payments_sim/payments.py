@@ -6,6 +6,7 @@ from itertools import accumulate
 
 import pandas as pd
 
+from .behaviour import add_location_errors, add_trips, retries
 from .config import weighted_pick
 from .seasonality import category_weight, day_volume_factor
 
@@ -19,6 +20,8 @@ def make_payments(cfg: dict, rng, customers: pd.DataFrame, merchants: pd.DataFra
     cum_activity = list(accumulate(customers["activity"].tolist()))
     cum_hours = list(accumulate(cfg["hour_weights"]))
     start = datetime.combine(cfg["start_date"], datetime.min.time())
+    window_end = start + timedelta(days=cfg["num_days"])
+    second_device_use = cfg["behaviour"]["second_device_use"]
 
     rows = []
     for d in range(cfg["num_days"]):
@@ -45,7 +48,12 @@ def make_payments(cfg: dict, rng, customers: pd.DataFrame, merchants: pd.DataFra
             hour = rng.choices(range(24), cum_weights=cum_hours)[0]
             created_at = day + timedelta(hours=hour, minutes=rng.randint(0, 59), seconds=rng.randint(0, 59))
 
-            rows.append({
+            device = customer["device_id"]                  # their usual phone...
+            # pd.notna, not a plain `if`: pandas stores "no second device" as NaN, and NaN counts as True
+            if pd.notna(customer["second_device_id"]) and rng.random() < second_device_use:
+                device = customer["second_device_id"]       # ...or sometimes their laptop
+
+            payment = {
                 "created_at": created_at,
                 "customer_id": customer["customer_id"],
                 "merchant_id": merchant["merchant_id"],
@@ -53,10 +61,14 @@ def make_payments(cfg: dict, rng, customers: pd.DataFrame, merchants: pd.DataFra
                 "amount_paise": amount_rupees * 100,    # money as whole paise, never decimals
                 "status": status,
                 "failure_reason": failure_reason,
-                "device_id": customer["device_id"],     # their usual phone
-                "city": customer["home_city"],          # where the payment was made from
-            })
+                "device_id": device,
+                "city": customer["home_city"],          # where the payment was made from (trips change it below)
+            }
+            rows.append(payment)
+            rows += retries(cfg, rng, payment, window_end)   # failed? they often try again
 
+    add_trips(cfg, rng, rows, customers)
+    add_location_errors(cfg, rng, rows)
     return pd.DataFrame(rows)       # no IDs yet: fraud may still add or move payments
 
 

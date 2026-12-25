@@ -20,5 +20,13 @@ vars:
   chargeback_lag_days: 1       # the bank debits a chargeback 1 banking day after it is raised
   amount_tolerance_paise: 0    # how far off a bank amount may be and still count as matched
 
+  # Fraud rules (Phase 5). Each is a business decision: tighter = fewer false alarms, more fraud missed.
+  velocity_max_in_10min: 3          # this many OTHER payments in the last 10 minutes = too fast
+  max_travel_speed_kmh: 500         # faster than a plane, door to door = impossible travel
+  new_device_amount_ratio: 2        # first payment on a new device, at 2x+ their typical amount
+  unusual_amount_ratio: 5           # 5x+ their typical amount...
+  unusual_amount_min_paise: 2000000 # ...and at least ₹20,000 (₹5,000 catches 3.6x more fraud but 8x the alerts)...
+  high_risk_categories: ["Electronics"]   # ...at a shop selling easy-to-resell goods
+
 flags:
   send_anonymous_usage_stats: false
