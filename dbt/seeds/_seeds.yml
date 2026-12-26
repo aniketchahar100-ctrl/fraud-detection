@@ -27,6 +27,28 @@ seeds:
       - name: mdr_cap_paise
         description: Most the fee can be, in paise. Empty = no cap.
 
+  - name: recon_schedules
+    description: >
+      How often reconciliation could run, for the RBI refund clock (recon_refund_clock).
+      One row per weekday a schedule runs on (run_isodow: 1 = Monday ... 7 = Sunday).
+      "Daily" is what this pipeline does (Dagster, 06:30 every morning); the others are
+      what-if schedules a cost-cutting team might propose.
+    config:
+      column_types:
+        cadence: varchar
+        cadence_order: integer
+        run_isodow: integer
+    columns:
+      - name: cadence
+        data_tests: [not_null]
+      - name: run_isodow
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6, 7]
+                quote: false
+
   - name: bank_holidays
     description: Bank holidays in Maharashtra (Mumbai) for the simulated period. No settlement on these days.
     config:

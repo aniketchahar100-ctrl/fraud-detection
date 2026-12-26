@@ -4,6 +4,9 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 from shared import (
+    AXIS,
+    BLUE,
+    INK,
     PATTERN_NAMES,
     RULE_NAMES,
     day,
@@ -72,6 +75,86 @@ st.caption(f"\\* Trained on the answer key, which no real company has. The model
            f"{100 * (f['oracle']['recall'] - f['model']['recall']):.1f} points of recall. "
            f"Model ranking quality (PR-AUC): {f['model_pr_auc']:.2f}, where chance would be "
            f"{f['rules']['fraud'] / f['test_payments']:.3f}.")
+
+# ---- the business question: how many alerts a day are worth reviewing?
+b = f.get("budget")
+if b:
+    cur, best = b["current"], b["best"]
+    gain_month = (best["net_per_day"] - cur["net_per_day"]) * b["days"]
+    if best["alerts_per_day"] > cur["alerts_per_day"] * 1.1 and gain_month > 0:
+        st.subheader(f"Reviewing {best['alerts_per_day']:.0f} alerts a day instead of {cur['alerts_per_day']:.0f} "
+                     f"would save {inr(100 * gain_month)} more a month")
+    else:
+        st.subheader(f"Today's {cur['alerts_per_day']:.0f} alerts a day is close to the best review budget")
+    st.caption(f"Each alert costs about ₹{b['cost_per_alert']:.0f} to review: an analyst's time (₹4.4 L average "
+               f"salary plus overheads, {b['minutes_per_alert']:.0f} minutes per alert). A fraud payment caught is assumed stopped, saving "
+               "its amount. Net savings = fraud stopped minus review cost; the nuisance to genuine customers flagged "
+               "by mistake is not priced in, which the cost check below the chart covers. Alerts are worked in "
+               "order: rule alerts first, then the model's riskiest picks, so today's setup is the first "
+               f"{cur['alerts_per_day']:.0f} a day.")
+    c = st.columns(3)
+    c[0].metric("Stolen money stopped", pct(best["value_recall"]), border=True, height="stretch",
+                delta=f"{100 * (best['value_recall'] - cur['value_recall']):+.1f} points vs today",
+                help=f"At {best['alerts_per_day']:.0f} alerts a day. Today: {pct(cur['value_recall'])}.")
+    c[1].metric("Net savings per day", inr(100 * best["net_per_day"]), border=True, height="stretch",
+                delta=f"{inr(100 * (best['net_per_day'] - cur['net_per_day']))} vs today",
+                help=f"Fraud stopped minus review cost. Today: {inr(100 * cur['net_per_day'])} a day.")
+    c[2].metric("Analysts needed", f"{best['analysts']:.0f}", border=True, height="stretch",
+                delta=f"{best['analysts'] - cur['analysts']:+.0f} vs today", delta_color="off",
+                help=f"At {b['minutes_per_alert']:.0f} minutes an alert and {b['hours_per_day']:.0f} hours of "
+                     f"reviewing a day. Today: {cur['analysts']:.1f}.")
+
+    curve = table("alert_budget")
+    marks = pd.DataFrame([{"alerts_per_day": cur["alerts_per_day"], "net_per_day": cur["net_per_day"],
+                           "label": f"Today: {cur['alerts_per_day']:.0f} a day", "dx": 10, "dy": 4, "align": "left"},
+                          {"alerts_per_day": best["alerts_per_day"], "net_per_day": best["net_per_day"],
+                           "label": f"Best: {best['alerts_per_day']:.0f} a day", "dx": 0, "dy": 16, "align": "center"}])
+    hover = alt.selection_point(nearest=True, on="pointerover", fields=["alerts_per_day"], empty=False,
+                                clear="pointerout")
+    base = alt.Chart(curve).encode(x=alt.X("alerts_per_day:Q", title="Alerts reviewed per day",
+                                           axis=alt.Axis(grid=False, tickCount=6)))
+    line = base.mark_line(color=BLUE, strokeWidth=2).encode(
+        y=alt.Y("net_per_day:Q", title="Net savings per day (₹)", axis=alt.Axis(format=",.0f", tickCount=5)))
+    rule = base.mark_rule(color=AXIS).encode(
+        opacity=alt.condition(hover, alt.value(1), alt.value(0)),
+        tooltip=[alt.Tooltip("alerts_per_day:Q", title="Alerts a day"),
+                 alt.Tooltip("net_per_day:Q", title="Net savings a day (₹)", format=",.0f"),
+                 alt.Tooltip("stopped_per_day:Q", title="Fraud stopped a day (₹)", format=",.0f"),
+                 alt.Tooltip("review_cost_per_day:Q", title="Review cost a day (₹)", format=",.0f"),
+                 alt.Tooltip("value_recall:Q", title="Share of stolen money stopped", format=".1%")]).add_params(hover)
+    pts = alt.Chart(marks).encode(x="alerts_per_day:Q", y="net_per_day:Q")
+    show(alt.layer(line, rule,
+                   pts.mark_circle(color=BLUE, size=80, stroke="#ffffff", strokeWidth=2),
+                   *[pts.transform_filter(alt.datum.label == m.label)
+                     .mark_text(dx=m.dx, dy=m.dy, align=m.align, fontSize=12, fontWeight=600, color=INK)
+                     .encode(text="label:N") for m in marks.itertuples()]),
+         height=280)
+    gain = best["net_per_day"] - cur["net_per_day"]
+    enough = curve[(curve["alerts_per_day"] > cur["alerts_per_day"])
+                   & (curve["net_per_day"] >= cur["net_per_day"] + 0.9 * gain)]
+    if gain > 0 and len(enough):
+        e = enough.iloc[0]
+        st.caption(f"The curve is flat near the top: {e['alerts_per_day']:.0f} alerts a day already gets 90% of the "
+                   f"gain ({inr(100 * e['net_per_day'])} a day, {e['analysts']:.0f} analysts), a cheaper first step "
+                   f"than going straight to {best['alerts_per_day']:.0f}.")
+    sens = pd.DataFrame(b["sensitivity"])
+    worth = sens[sens["alerts_per_day"] > cur["alerts_per_day"]]
+    if len(worth):
+        st.caption(f"Still worth reviewing more than today even if a review cost "
+                   f"₹{worth['cost_per_alert'].max():.0f} ({worth['cost_per_alert'].max() / b['cost_per_alert']:.0f}x "
+                   f"the estimate): the best budget would then be {worth.iloc[-1]['alerts_per_day']:.0f} a day.")
+    numbers(pd.DataFrame({
+        "Cost per review (₹)": sens["cost_per_alert"],
+        "Best alerts per day": sens["alerts_per_day"].round(0),
+        "Stolen money stopped (%)": 100 * sens["value_recall"],
+        "Net savings per day (₹)": sens["net_per_day"],
+        "Today's net savings per day (₹)": sens["current_net_per_day"],
+    }), label="Show the numbers: what if reviews cost more or less?", column_config={
+        "Cost per review (₹)": st.column_config.NumberColumn(format="%.0f"),
+        "Best alerts per day": st.column_config.NumberColumn(format="%.0f"),
+        "Stolen money stopped (%)": st.column_config.NumberColumn(format="%.1f%%"),
+        "Net savings per day (₹)": st.column_config.NumberColumn(format="localized"),
+        "Today's net savings per day (₹)": st.column_config.NumberColumn(format="localized")})
 
 # ---- by pattern
 pat = 100 * pd.DataFrame({name: g["recall_by_pattern"] for name, g in

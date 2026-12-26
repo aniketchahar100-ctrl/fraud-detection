@@ -15,7 +15,9 @@ graded, not guessed.
 | Payments simulated | 517,425 attempts at 150 merchants, 21 Sep to 19 Dec 2026 |
 | Reconciliation | **5,593 of 5,593** planted breaks found, with the right type and rupee amount, **0 false alarms** |
 | Fraud detection | Rules + model catch **75.8%** of fraud payments and **75.9%** of the stolen money, at about 92 alerts a day |
-| Quality | 125 Python tests, 121 dbt tests, 10 data-quality checks per bank file, CI on every push |
+| RBI refund deadline | Daily recon refunds all **1,629** customers charged for a failed UPI payment within RBI's T+5 limit; weekly recon would owe them **₹4.24 lakh** |
+| Fraud review budget | Reviewing **512** alerts a day instead of 92 would save **₹7.21 lakh more a month**, after paying the extra analysts |
+| Quality | 131 Python tests, 109 dbt tests, 10 data-quality checks per bank file, CI on every push |
 | Rebuild | `make all` recreates everything from nothing in about 2 minutes |
 
 ![Dashboard overview](docs/dashboard-overview.png)
@@ -31,9 +33,11 @@ graded, not guessed.
    not loaded, and loading the same file twice changes nothing.
 3. **Reconcile** our records against the bank's, line by line, and label every mismatch:
    never paid, paid twice, paid in parts, wrong fee, paid late, or charged when we said the
-   payment failed. Each break carries its rupee value and what to do about it.
+   payment failed. Each break carries its rupee value and what to do about it, and the costliest
+   one is checked against RBI's refund deadline.
 4. **Detect fraud** with four explainable SQL rules and a gradient-boosted model trained on
-   chargebacks, the labels a real company actually has.
+   chargebacks, the labels a real company actually has, then work out how many alerts a day are
+   worth paying analysts to review.
 5. **Serve** the results on a Streamlit dashboard; **orchestrate** it all with Dagster; **test** it
    on every push with GitHub Actions.
 
@@ -109,12 +113,33 @@ Every rate (volumes, success rates, fees, refund and fraud rates, festival spike
 - **The costliest break is a customer problem, not a bank problem.** When a UPI payment to a
   merchant fails but the customer is debited, RBI requires the money back within T+5 days, or the
   customer is owed ₹100 a day ([RBI, 2019](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11693)).
-  These rows are the first thing an ops team should clear.
+  See the refund clock below.
 - **We hold more money than we should (₹33.25 lakh) than the bank owes us (₹12.57 lakh).**
   Duplicates and debited-but-failed payments must be returned, not counted as revenue.
 - **Count and value tell different stories.** Wrong fees are 700 breaks but only ₹17,331. The work
   queue is sorted by money so analysts start where it matters.
 - Every refund (17,498) and chargeback (1,380) reconciled exactly.
+
+### The RBI refund clock: why recon runs every morning
+
+We only find a "charged, but we said failed" payment when a bank file pays us for it, so how often
+reconciliation runs decides how much of RBI's 5 days is left to refund the customer:
+
+| Recon runs | Refunds after the T+5 deadline | Compensation owed to customers | Days to refund, average |
+|---|---|---|---|
+| **Daily (this pipeline)** | **0** of 1,629 | **₹0** | 3.4 |
+| Twice a week | 588 (36.1%) | ₹70,100 | 4.9 |
+| Weekly | 1,253 (76.9%) | ₹4.24 lakh | 7.5 |
+
+![RBI refund clock](docs/rbi-refund-clock.png)
+
+- **Weekly recon would leave 77% of these customers waiting past RBI's deadline** and owe them
+  ₹4.24 lakh in compensation, on top of the ₹26.46 lakh that has to go back to them anyway.
+- **Even daily recon leaves no slack for 113 payments (7%):** all were paid on a Friday and settled
+  on Monday, after a bank-closed Saturday. Work this queue by RBI deadline, not by amount; the
+  dashboard's work queue shows each payment's "refund by" date.
+- Assumes recon sees a bank file the morning after its date and the customer is refunded a day after
+  recon flags it. Both are dbt vars, next to the RBI rule.
 
 ### Fraud: rules and the model are strongest together
 
@@ -140,6 +165,31 @@ with the rules and the model given the same review budget:
   late and cover only part of the fraud; a model trained on perfect labels would do barely better.
 - Model ranking quality (PR-AUC) is 0.72, against 0.009 for random guessing.
 
+### The business case: review more alerts
+
+Each alert costs about **₹50** to review: an analyst's time, from the ₹4.4 lakh average fraud
+analyst salary in India ([Payscale, 2026](https://www.payscale.com/research/IN/Job=Fraud_Analyst/Salary/ac071317/Early-Career))
+plus about 35% overheads, at 10 minutes an alert. A fraud payment that is reviewed is assumed
+stopped. Working through alerts in order (rule alerts first, then the model's riskiest picks):
+
+| Alerts reviewed a day | Stolen money stopped | Analysts needed | Net savings a day |
+|---|---|---|---|
+| 92 (today: rules + model) | 75.9% | 2.2 | ₹1.68 lakh |
+| 295 | 90.0% | 7 | ₹1.91 lakh |
+| **512 (best)** | **95.7%** | 12.2 | **₹1.92 lakh** |
+
+![Review budget](docs/review-budget.png)
+
+- **The fraud team is under-staffed.** Reviewing 512 alerts a day instead of 92 saves **₹7.21 lakh
+  more a month**, after paying for the extra analysts: each extra fraud stopped is worth far more
+  than a ₹50 review.
+- **A cheaper first step gets most of it.** The curve is flat near the top: 295 a day (7 analysts)
+  already gets 90% of the gain.
+- **The answer survives a much higher cost.** Even at ₹200 a review (4x the estimate), the best
+  budget is 111 a day, still above today's 92.
+- **The trade-off is false alarms:** at 512 a day only 9% of alerts are fraud. The nuisance to
+  genuine customers isn't priced in, which is what the 4x check is for.
+
 ### Operations
 
 - UPI succeeds more often than cards: **91.1% vs 86.1%** of attempts. Many customers retry within
@@ -164,6 +214,8 @@ with the rules and the model given the same review budget:
 | **PENDING** before MISSING | A payment due after the latest bank file isn't late yet; without this every morning raises false alarms | Flagging every unmatched line |
 | **Point-in-time fraud features** in one dbt model | Each feature uses only earlier payments, as a live check would; rules and model share one definition; a test proves no future data leaks in | Features computed separately per tool |
 | **Chargebacks as training labels**, time-based split | What a real company has; train on older months, test on the newest | Training on the answer key (leakage) |
+| **Judge recon frequency by RBI's refund deadline** | The costliest break has a legal clock; running recon daily is what keeps every refund inside T+5 | Running recon weekly to save effort |
+| **Choose the alert budget by net ₹, not by precision** | Precision falls as you review more, but each extra fraud stopped is worth far more than a ₹50 review | Reviewing only what the rules raise |
 | **Compare rules and model at the same alert budget** | Fraud teams have fixed review capacity; precision at a fixed workload is the fair test | Accuracy, which a "nothing is fraud" model scores 99% on |
 | **Realistic normal behaviour** in the simulator: retries, second devices, trips, wrong locations | Without it, any new device or city change *is* fraud, and every metric is inflated | Clean synthetic data |
 | **The dashboard reads a 0.6 MB Parquet snapshot** | It deploys anywhere with only Streamlit installed; no database in the cloud | Connecting the dashboard to the warehouse |
@@ -185,19 +237,26 @@ Anything that isn't published is marked as an assumption in `config/settings.yam
 - **Card fees:** 1.8% MDR plus 18% GST on the fee (an assumption at a typical rate).
 - **Bank holidays:** no settlement on Sundays, 2nd and 4th Saturdays, or Maharashtra's bank holidays:
   2 Oct, 20 Oct, 10 Nov, 24 Nov and 25 Dec 2026 ([Keka](https://www.keka.com/compliance/public-holiday/maharashtra)).
-- **Failed-but-debited payments:** RBI's turnaround times for failed transactions
+- **Failed-but-debited payments:** RBI's turnaround times for failed transactions: a failed UPI
+  payment to a merchant must be reversed by T+5 calendar days, or ₹100 a day is owed, credited
+  without the customer having to complain
   ([RBI circular, 2019](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11693)).
+- **Fraud analyst cost:** ₹4.4 lakh average salary in India
+  ([Payscale, 2026](https://www.payscale.com/research/IN/Job=Fraud_Analyst/Salary/ac071317/Early-Career)),
+  plus about 35% overheads, over 2,000 working hours; 10 minutes per alert is an assumption.
 - **Assumptions:** refund and chargeback rates by category, retry rates by failure reason,
-  festival spike sizes, fraud rates per 10,000 payments.
+  festival spike sizes, fraud rates per 10,000 payments, how soon recon sees a bank file and
+  refunds a customer, and minutes per alert reviewed.
 
 ## Testing
 
-- **125 Python tests** (`make test`): generator, settlement maths, each recon break type, refunds and
+- **131 Python tests** (`make test`): generator, settlement maths, each recon break type, refunds and
   chargebacks, data-quality checks, a full end-to-end dbt build, reconciliation graded against the
   answer key, fraud features that provably ignore the future, model reproducibility, every dashboard
-  page run headless, and the whole Dagster pipeline.
-- **121 dbt tests**: keys, relationships and accepted values, plus custom tests such as "every bank
-  rupee is accounted for" and "a refund never exceeds its payment".
+  page run headless, the whole Dagster pipeline, the RBI refund clock recounted in plain Python, and
+  the review budget worked out on paper.
+- **109 dbt tests**: keys, relationships and accepted values, plus custom tests such as "every bank
+  rupee is accounted for", "a refund never exceeds its payment" and "the refund clock adds up".
 - **GitHub Actions** lints and tests on every push, then runs the full 90-day pipeline through Dagster.
 
 ## Project layout
@@ -209,8 +268,8 @@ sql/checks/                 the 10 data-quality checks run on each bank file
 sql/*.sql                   exploration and report queries (run with duckdb)
 dbt/models/staging/         one clean view per raw table
 dbt/models/intermediate/    banking calendar, expected settlement, fraud features
-dbt/models/marts/           fact, dimensions, daily KPIs, recon results and breaks, fraud alerts
-dbt/seeds/                  fee rate card, bank holidays, city coordinates
+dbt/models/marts/           fact, dimensions, daily KPIs, recon results and breaks, RBI refund clock, fraud alerts
+dbt/seeds/                  fee rate card, bank holidays, city coordinates, recon schedules
 dbt/tests/                  custom data tests
 dashboard/                  the Streamlit app and its data snapshot
 tests/                      pytest suite
@@ -224,6 +283,10 @@ Makefile                    one command per step: make help
 - Daily batch only. Real-time fraud scoring would need streaming features at payment time.
 - A Dagster sensor could process each bank file the moment it lands, instead of a fixed schedule.
 - The fraud model's scores aren't calibrated probabilities, and there is no drift monitoring yet.
+- The review-budget analysis assumes a reviewed fraud payment is stopped in full, and prices analyst
+  time but not the nuisance of false alarms to genuine customers.
+- The simulator has no resolution dates for breaks, so there is no aging report of how long breaks
+  stay open; the refund clock measures time to detection instead.
 - One currency and one bank; card fees don't vary by card type or merchant agreement.
 
 ---

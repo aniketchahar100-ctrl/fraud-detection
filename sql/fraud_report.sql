@@ -39,6 +39,25 @@ HAVING COUNT(*) >= 3
 ORDER BY alerts DESC
 LIMIT 10;
 
--- Q5 (YOUR TURN): At what hour of the day are alerts most common? Count alerts per
--- hour and compare with ALL payments per hour (from fct_transactions).
--- Hint: hour(created_at) gives the hour; GROUP BY it in both tables, then JOIN.
+-- Q5: At what hour of the day are alerts most common, compared with ALL payments?
+-- Raw counts mislead: 8 pm has the most alerts only because it has the most payments.
+-- So divide: alerts per 100 payments in that hour.
+WITH alerts_by_hour AS (                     -- WITH = a named step, read top to bottom
+    SELECT hour(created_at) AS hour, COUNT(*) AS alerts
+    FROM fraud_alerts
+    GROUP BY hour(created_at)
+),
+payments_by_hour AS (
+    SELECT hour(created_at) AS hour, COUNT(*) AS payments
+    FROM fct_transactions
+    GROUP BY hour(created_at)
+)
+SELECT p.hour,
+       p.payments,
+       COALESCE(a.alerts, 0)                                AS alerts,  -- an hour with no alerts: 0, not NULL
+       ROUND(100.0 * COALESCE(a.alerts, 0) / p.payments, 2) AS alerts_per_100_payments  -- 100.0 forces decimals
+FROM payments_by_hour p
+LEFT JOIN alerts_by_hour a USING (hour)      -- LEFT: keep every hour, even one with no alerts
+ORDER BY alerts_per_100_payments DESC;
+-- Read with care: the night hours have 1,000-5,600 payments each, so a handful of alerts
+-- moves their rate a lot. Compare with the overall rate: 6,223 alerts / 517,425 = 1.20.

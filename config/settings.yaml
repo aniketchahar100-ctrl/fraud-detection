@@ -150,3 +150,10 @@ lookalikes:
   phone_upgrade: 10         # customer gets a new phone and KEEPS using it
   real_trip: 8              # customer travels and pays from another city for 1-3 days
   big_purchase: 10          # one genuine 5-15x purchase, at home, on their usual phone
+
+# ---- fraud review economics: what reviewing one alert costs (used only for grading and the dashboard)
+fraud_review:
+  analyst_cost_per_year: 600000   # ₹4.4 L average fraud analyst salary in India (Payscale, 2026) + ~35% overheads
+  analyst_hours_per_year: 2000    # 250 working days x 8 hours
+  minutes_per_alert: 10           # assumption: look up the customer, check the payment, decide
+  productive_hours_per_day: 7     # hours a day an analyst spends reviewing, for "analysts needed"

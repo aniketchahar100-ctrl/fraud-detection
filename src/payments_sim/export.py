@@ -47,6 +47,13 @@ QUERIES = {
                banking_days_late, days_overdue, suggested_action
         FROM recon_breaks""",
 
+    # RBI refund clock: every charged-but-failed UPI payment, once per recon schedule
+    "refund_clock": """
+        SELECT txn_id, cadence, cadence_order, amount_paise, payment_date, bank_file_date,
+               flagged_on, refunded_on, rbi_deadline, days_left_when_flagged, days_past_deadline,
+               compensation_paise, date_diff('day', payment_date, refunded_on) AS days_to_refund
+        FROM recon_refund_clock""",
+
     # every rule alert, with the model's score beside it
     "fraud_alerts": """
         SELECT a.*, s.fraud_score
@@ -107,8 +114,8 @@ def no_decimals(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def scorecard(data_dir, db_path) -> dict:
-    """The evaluate.py results, as plain totals."""
+def scorecard(data_dir, db_path) -> tuple[dict, pd.DataFrame | None]:
+    """The evaluate.py results as plain totals, plus the review-budget curve for the fraud page."""
     key = pd.read_csv(Path(data_dir) / "answer_key" / "recon_breaks.csv", dtype={"rrn": str})
     g = grade_recon(key, load_recon_breaks(db_path))
     recon = {k: g[k] for k in ["planted", "reported", "found", "right_type", "right_money",
@@ -116,10 +123,10 @@ def scorecard(data_dir, db_path) -> dict:
     f = fraud_report(data_dir, db_path)
     fraud = {"first_test_day": f["first_test_day"], "test_payments": f["test_payments"],
              "model_pr_auc": f.get("model_pr_auc")}
-    for name in ["rules", "model", "both", "oracle"]:
+    for name in ["rules", "model", "both", "oracle", "budget"]:
         if name in f:
-            fraud[name] = {k: v for k, v in f[name].items()}
-    return plain({"recon": recon, "fraud": fraud})
+            fraud[name] = f[name]
+    return plain({"recon": recon, "fraud": fraud}), f.get("budget_curve")
 
 
 def export(data_dir="data", db_path="data/payments.duckdb", out_dir=OUT_DIR) -> dict:
@@ -144,11 +151,16 @@ def export(data_dir="data", db_path="data/payments.duckdb", out_dir=OUT_DIR) -> 
     as_of = con.execute("SELECT MAX(as_of_date) FROM recon_results").fetchone()[0]
     con.close()
 
+    card, curve = scorecard(data_dir, db_path)
+    if curve is not None:                       # net savings by alerts reviewed per day
+        path = out_dir / "alert_budget.parquet"
+        curve.to_parquet(path, index=False)
+        sizes["alert_budget"] = (len(curve), path.stat().st_size)
     summary = {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "first_day": window[0], "last_day": window[1], "payments": window[2],
         "recon_as_of": as_of,
-        "scorecard": scorecard(data_dir, db_path),
+        "scorecard": card,
     }
     (out_dir / "summary.json").write_text(json.dumps(plain(summary), indent=2))
     return sizes

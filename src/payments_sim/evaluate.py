@@ -16,6 +16,7 @@ import duckdb
 import pandas as pd
 from sklearn.metrics import average_precision_score
 
+from .config import load_config
 from .fraud_model import load_features as load_fraud_features
 from .fraud_model import prepare, split_by_time, train
 
@@ -128,7 +129,58 @@ def top_k(scores: pd.Series, k: int) -> pd.Series:
     return flagged
 
 
-def fraud_report(data_dir, db_path) -> dict:
+def review_cost_per_alert(cfg: dict) -> float:
+    """₹ to review one alert: an analyst's cost per minute x minutes per alert."""
+    r = cfg["fraud_review"]
+    return r["analyst_cost_per_year"] / r["analyst_hours_per_year"] / 60 * r["minutes_per_alert"]
+
+
+def review_order(test: pd.DataFrame, rule_ids: set, scores: pd.Series) -> pd.DataFrame:
+    """The order a fraud team works through payments: rule alerts first (each comes with a reason),
+    riskiest first by model score, then the model's next-riskiest picks. Reviewing the first k of
+    this order, with k = the "rules + model" alert count, is exactly the "rules + model" setup."""
+    t = pd.DataFrame({"txn_id": test["txn_id"].to_numpy(), "amount_paise": test["amount_paise"].to_numpy(),
+                      "rule": test["txn_id"].isin(rule_ids).to_numpy(), "score": scores.to_numpy()})
+    return t.sort_values(["rule", "score", "txn_id"], ascending=[False, False, True]).reset_index(drop=True)
+
+
+def alert_budget(order: pd.DataFrame, fraud_ids: set, days: int, cost_per_alert: float,
+                 current_alerts: int, minutes_per_alert: float, hours_per_day: float,
+                 max_per_day: int = 1500, step: int = 5) -> tuple[dict, pd.DataFrame]:
+    """COST-BENEFIT of the review budget. Reviewing the first k payments of `order` stops the fraud
+    among them (worth its amount) and costs k reviews. Net savings = ₹ stopped - review cost.
+    Returns the current setup, the best budget, a sensitivity check and the curve, all per day."""
+    is_fraud = order["txn_id"].isin(fraud_ids).to_numpy()
+    stopped = (order["amount_paise"].where(is_fraud, 0).cumsum() / 100).to_numpy()   # ₹ after k reviews
+    caught = is_fraud.cumsum()
+    total = stopped[-1]
+    k = pd.RangeIndex(1, len(order) + 1).to_numpy()
+
+    def at(n: int, cost: float) -> dict:
+        s, c = (stopped[n - 1], caught[n - 1]) if n else (0.0, 0)
+        return {"alerts": int(n), "alerts_per_day": n / days, "stopped_per_day": s / days,
+                "review_cost_per_day": n * cost / days, "net_per_day": (s - n * cost) / days,
+                "value_recall": s / total if total else 0.0, "precision": c / n if n else 0.0,
+                "analysts": n / days * minutes_per_alert / 60 / hours_per_day}
+
+    def best(cost: float) -> int:
+        return int(k[(stopped - k * cost).argmax()])
+
+    curve = pd.DataFrame([at(min(d * days, len(order)), cost_per_alert) for d in range(0, max_per_day + 1, step)])
+    curve["alerts_per_day"] = range(0, max_per_day + 1, step)
+    result = {
+        "cost_per_alert": cost_per_alert, "days": days,
+        "minutes_per_alert": minutes_per_alert, "hours_per_day": hours_per_day,
+        "current": at(current_alerts, cost_per_alert),
+        "best": at(best(cost_per_alert), cost_per_alert),
+        # is "review more" still right if reviews cost half, double or four times as much?
+        "sensitivity": [{"cost_per_alert": c, **at(best(c), c), "current_net_per_day": at(current_alerts, c)["net_per_day"]}
+                        for c in (cost_per_alert / 2, cost_per_alert, cost_per_alert * 2, cost_per_alert * 4)],
+    }
+    return result, curve
+
+
+def fraud_report(data_dir, db_path, cfg: dict | None = None) -> dict:
     fraud_key = pd.read_csv(Path(data_dir) / "answer_key" / "fraud_labels.csv")
     con = duckdb.connect(str(db_path))
     df = load_fraud_features(con)
@@ -152,6 +204,15 @@ def fraud_report(data_dir, db_path) -> dict:
                                        test["txn_id"].isin(alert_ids) | top_k(s, rules["alerts"]))
         results["model_pr_auc"] = average_precision_score(test["txn_id"].isin(
             fraud_key.loc[fraud_key["label"] == "FRAUD", "txn_id"]), s)
+
+        # The business question: how many alerts a day is it worth paying analysts to review?
+        cfg = cfg or load_config()
+        days = pd.to_datetime(test["payment_date"]).dt.normalize().nunique()
+        review = cfg["fraud_review"]
+        results["budget"], results["budget_curve"] = alert_budget(
+            review_order(test, alert_ids, s), set(fraud_key.loc[fraud_key["label"] == "FRAUD", "txn_id"]),
+            days, review_cost_per_alert(cfg), results["both"]["alerts"],
+            review["minutes_per_alert"], review["productive_hours_per_day"])
 
         # The "perfect labels" comparison: the same model trained on the ANSWER KEY.
         # Impossible in real life; it shows how much the noisy, late dispute labels cost us.
@@ -185,6 +246,13 @@ def print_fraud_report(r: dict) -> None:
               f"random would be {r['rules']['fraud'] / r['test_payments']:.3f})")
         print("* trained on the answer key instead of disputes: impossible in real life,")
         print("  it shows how much the late, incomplete dispute labels cost us.")
+        b = r["budget"]
+        print(f"\nREVIEW BUDGET (₹{b['cost_per_alert']:.0f} per alert reviewed; net = fraud ₹ stopped - review cost)")
+        for name, x in [("today, rules + model", b["current"]), ("best budget", b["best"])]:
+            print(f"  {name:21} {x['alerts_per_day']:5.0f} alerts/day  stops {x['value_recall']:.1%} of fraud ₹  "
+                  f"net ₹{x['net_per_day']:,.0f}/day  ({x['analysts']:.1f} analysts)")
+        print("  if a review cost:  " + "   ".join(f"₹{x['cost_per_alert']:.0f} -> best {x['alerts_per_day']:.0f}/day"
+                                               for x in b["sensitivity"]))
     else:
         print("\n(no ML scores yet: run `make fraud-model` to compare the model with the rules)")
 

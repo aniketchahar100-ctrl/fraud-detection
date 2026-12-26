@@ -20,6 +20,14 @@ vars:
   chargeback_lag_days: 1       # the bank debits a chargeback 1 banking day after it is raised
   amount_tolerance_paise: 0    # how far off a bank amount may be and still count as matched
 
+  # RBI refund clock (recon_refund_clock). RBI circular DPSS.CO.PD No.629/02.01.014/2019-20
+  # (20 Sep 2019): a customer debited for a FAILED UPI payment to a merchant must get the money
+  # back by T+5 (T = payment date, calendar days), else ₹100 per day of delay is owed to them.
+  rbi_refund_deadline_days: 5
+  rbi_compensation_paise_per_day: 10000
+  bank_file_pickup_days: 1     # assumption: a recon run sees a bank file the morning after its date
+  refund_turnaround_days: 1    # assumption: ops refunds the customer 1 day after recon flags it
+
   # Fraud rules (Phase 5). Each is a business decision: tighter = fewer false alarms, more fraud missed.
   velocity_max_in_10min: 3          # this many OTHER payments in the last 10 minutes = too fast
   max_travel_speed_kmh: 500         # faster than a plane, door to door = impossible travel

@@ -31,7 +31,7 @@ ingest-day:  ## 2b. load one day's bank file only, e.g. make ingest-day DAY=2026
 break-file:  ## demo: damage one bank file so ingestion quarantines it, e.g. DAY=2026-12-02
 	uv run python -m payments_sim.break_file $(DAY)
 
-transform:  ## 3. dbt build: models, reconciliation, fraud rules and 121 tests
+transform:  ## 3. dbt build: models, reconciliation, fraud rules and 109 tests
 	cd dbt && uv run dbt build
 
 fraud-model:  ## 4. train the fraud model on chargebacks and score every payment

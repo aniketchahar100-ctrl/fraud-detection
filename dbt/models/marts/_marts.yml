@@ -143,6 +143,28 @@ models:
       - name: recon_key
         data_tests: [unique, not_null]
 
+  - name: recon_refund_clock
+    description: >
+      RBI REFUND CLOCK. Every "charged, but we said failed" UPI payment, once per recon
+      schedule (recon_schedules seed), against RBI's T+5 refund deadline: when recon would
+      flag it, when the customer gets refunded, and the ₹100/day compensation owed if late.
+      The rule and the two timing assumptions are vars in dbt_project.yml.
+    columns:
+      - name: clock_key
+        data_tests: [unique, not_null]
+      - name: txn_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_transactions')
+                field: txn_id
+      - name: days_left_when_flagged
+        description: Days between recon flagging the payment and RBI's deadline. Negative = flagged too late.
+      - name: compensation_paise
+        description: ₹100 (10,000 paise) per day the refund lands after the deadline; 0 if on time.
+        data_tests: [not_null]
+
   - name: fraud_alerts
     description: >
       FRAUD ALERTS from four explainable SQL rules (thresholds are vars in dbt_project.yml).

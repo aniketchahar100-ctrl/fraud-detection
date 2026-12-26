@@ -15,7 +15,7 @@ digraph {
   gen  [label="Simulator\npayments, refunds,\nchargebacks, bank files"];
   dq   [label="Daily ingestion\n10 quality checks"];
   wh   [label="DuckDB\nwarehouse"];
-  dbt  [label="dbt models\n121 tests"];
+  dbt  [label="dbt models\n109 tests"];
   rec  [label="Reconciliation"];
   rul  [label="Fraud rules"];
   ml   [label="ML model"];
@@ -45,8 +45,11 @@ Volumes and amounts are scaled down from real Indian payments data. In November 
 ([Business Today](https://www.businesstoday.in/latest/trends/photo/upi-in-november-about-9500-payments-every-second-and-a-record-824-million-a-day-570538-2026-12-01),
 from NPCI data). Failed-but-debited UPI merchant payments must be reversed within T+5 days, or the customer
 gets ₹100 a day ([RBI circular, 2019](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11693)).
+Reviewing a fraud alert is costed at about ₹50: the ₹4.4 lakh average fraud analyst salary in India
+([Payscale, 2026](https://www.payscale.com/research/IN/Job=Fraud_Analyst/Salary/ac071317/Early-Career))
+plus overheads, at 10 minutes an alert.
 """)
 
 st.subheader("Tools")
-st.markdown("Python · uv · Faker · DuckDB · dbt · scikit-learn · pytest · Make · Git · Streamlit · Altair")
+st.markdown("Python · uv · Faker · DuckDB · dbt · scikit-learn · Dagster · pytest · ruff · Make · Git · GitHub Actions · Streamlit · Altair")
 footer()

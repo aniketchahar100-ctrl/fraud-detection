@@ -45,6 +45,27 @@ WHERE txn_type = 'SALE' AND expected_settlement_date IS NOT NULL
 GROUP BY week_starting
 ORDER BY week_starting;
 
--- Q5 (YOUR TURN): The 5 biggest STATUS_MISMATCH breaks: customers charged for a
--- payment we told them FAILED. Show rrn, txn_id, merchant_id and the rupees.
--- Hint: filter recon_breaks on recon_status, order by break_value_paise, LIMIT 5.
+-- Q5: The 5 biggest STATUS_MISMATCH breaks: customers charged for a payment we told
+-- them FAILED. Each one is a customer who must get their money back.
+SELECT rrn,                                  -- the bank's reference: what you quote to the bank
+       txn_id,                               -- our reference: what you look up in our system
+       merchant_id,
+       break_value_paise / 100 AS rupees     -- money is stored in paise (whole numbers): / 100 for rupees
+FROM recon_breaks                            -- the work queue: only rows that need action
+WHERE recon_status = 'STATUS_MISMATCH'       -- "charged, but we said failed"
+ORDER BY break_value_paise DESC              -- biggest money first
+LIMIT 5;
+
+-- Q6: Which of those customers must be refunded TODAY? RBI's deadline is T+5 (T = the
+-- payment date); these were found with 1 day or less left, so they jump the queue.
+SELECT c.flagged_on,                         -- the morning daily recon found it
+       c.rbi_deadline,                       -- refund by this date, or owe ₹100 a day
+       c.rrn,
+       m.merchant_name,                      -- from the merchant table: a readable name, not M089
+       c.amount_paise / 100 AS rupees
+FROM recon_refund_clock c                    -- one row per payment per recon schedule
+JOIN dim_merchant m USING (merchant_id)      -- USING: both tables call the key merchant_id
+WHERE c.cadence = 'Daily'                    -- the schedule this pipeline actually runs
+  AND c.days_left_when_flagged <= 1
+ORDER BY c.flagged_on DESC, c.amount_paise DESC   -- newest morning first, then biggest refund
+LIMIT 10;
