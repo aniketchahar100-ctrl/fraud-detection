@@ -71,7 +71,7 @@ st.dataframe(compare, hide_index=True, column_config={
     "Alerts": st.column_config.NumberColumn(format="localized"),
 })
 st.caption(f"\\* Trained on the answer key, which no real company has. The model the pipeline runs learns from "
-           f"chargebacks: customers disputing payments weeks later, for only part of the fraud. That costs just "
+           f"chargebacks: customers disputing payments weeks later, for only part of the fraud. That costs "
            f"{100 * (f['oracle']['recall'] - f['model']['recall']):.1f} points of recall. "
            f"Model ranking quality (PR-AUC): {f['model_pr_auc']:.2f}, where chance would be "
            f"{f['rules']['fraud'] / f['test_payments']:.3f}.")
@@ -138,7 +138,7 @@ if b:
                    f"gain ({inr(100 * e['net_per_day'])} a day, {e['analysts']:.0f} analysts), a cheaper first step "
                    f"than going straight to {best['alerts_per_day']:.0f}.")
     sens = pd.DataFrame(b["sensitivity"])
-    worth = sens[sens["alerts_per_day"] > cur["alerts_per_day"]]
+    worth = sens[sens["alerts_per_day"] > 1.1 * cur["alerts_per_day"]]      # clearly more, not a tie
     if len(worth):
         st.caption(f"Still worth reviewing more than today even if a review cost "
                    f"₹{worth['cost_per_alert'].max():.0f} ({worth['cost_per_alert'].max() / b['cost_per_alert']:.0f}x "

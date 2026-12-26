@@ -14,10 +14,10 @@ graded, not guessed.
 |---|---|
 | Payments simulated | 517,425 attempts at 150 merchants, 21 Sep to 19 Dec 2026 |
 | Reconciliation | **5,593 of 5,593** planted breaks found, with the right type and rupee amount, **0 false alarms** |
-| Fraud detection | Rules + model catch **75.8%** of fraud payments and **75.9%** of the stolen money, at about 92 alerts a day |
+| Fraud detection | Rules + model catch **74.4%** of fraud payments and **75.5%** of the stolen money, at about 92 alerts a day |
 | RBI refund deadline | Daily recon refunds all **1,629** customers charged for a failed UPI payment within RBI's T+5 limit; weekly recon would owe them **₹4.24 lakh** |
-| Fraud review budget | Reviewing **512** alerts a day instead of 92 would save **₹7.21 lakh more a month**, after paying the extra analysts |
-| Quality | 131 Python tests, 109 dbt tests, 10 data-quality checks per bank file, CI on every push |
+| Fraud review budget | Reviewing about **380** alerts a day instead of 92 would save an estimated **₹5.5 lakh more a month**, after paying the extra analysts |
+| Quality | 133 Python tests, 109 dbt tests, 10 data-quality checks per bank file, CI on every push |
 | Rebuild | `make all` recreates everything from nothing in about 2 minutes |
 
 ![Dashboard overview](docs/dashboard-overview.png)
@@ -151,19 +151,23 @@ with the rules and the model given the same review budget:
 | Approach | Alerts | Fraud caught | Stolen money caught | Precision |
 |---|---|---|---|---|
 | SQL rules | 1,946 | 60.3% | 71.4% | 46.7% |
-| ML model, same number of alerts | 1,946 | 72.6% | 56.3% | 56.2% |
-| **Rules + model** | 2,765 | **75.8%** | **75.9%** | 41.3% |
+| ML model, same number of alerts | 1,946 | 70.4% | 40.0% | 54.5% |
+| **Rules + model** | 2,774 | **74.4%** | **75.5%** | 40.4% |
 | ML model with perfect labels (not possible in real life) | 1,946 | 74.8% | 58.8% | 57.9% |
 
-- **The model finds more fraud; the rules find more money.** The model catches 18% more fraud
-  payments, but big unusual-amount fraud is where the rules shine. Running both covers 76% of
-  fraud by count and by value.
-- **Unusual-amount fraud is the hardest (25% caught):** it hides among genuine electronics
+- **The model finds more fraud; the rules find more money.** At the same workload the model
+  catches 17% more fraud payments, but only 40% of the stolen money against the rules' 71%, because
+  big unusual-amount fraud is where the rules shine. Running both covers about 75% of each.
+- **Unusual-amount fraud is the hardest (24% caught):** it hides among genuine electronics
   purchases, which are large for everyone. Velocity, impossible-travel and new-device fraud are
-  82-99% caught.
-- **Learning from chargebacks costs only 2.2 points of recall.** Real fraud labels arrive weeks
-  late and cover only part of the fraud; a model trained on perfect labels would do barely better.
-- Model ranking quality (PR-AUC) is 0.72, against 0.009 for random guessing.
+  81-100% caught.
+- **Learning from chargebacks has a cost.** Real fraud labels arrive weeks late and cover only part
+  of the fraud. Compared with perfect labels, that costs 4.4 points of recall (70.4% vs 74.8%) and
+  19 points of the money caught (40.0% vs 58.8%).
+- **Labels are cut off when the test month starts.** 377 of the 1,030 fraud disputes on training
+  payments were raised after that day, so the model learns only from the 653 known by then. An
+  earlier version used all of them; a test now fails if that look-ahead bias comes back.
+- Model ranking quality (PR-AUC) is 0.69, against 0.009 for random guessing.
 
 ### The business case: review more alerts
 
@@ -174,29 +178,28 @@ stopped. Working through alerts in order (rule alerts first, then the model's ri
 
 | Alerts reviewed a day | Stolen money stopped | Analysts needed | Net savings a day |
 |---|---|---|---|
-| 92 (today: rules + model) | 75.9% | 2.2 | ₹1.68 lakh |
-| 295 | 90.0% | 7 | ₹1.91 lakh |
-| **512 (best)** | **95.7%** | 12.2 | **₹1.92 lakh** |
+| 92 (today: rules + model) | 75.5% | 2.2 | ₹1.67 lakh |
+| 285 | 87.4% | 6.8 | ₹1.85 lakh |
+| **382 (best)** | **89.9%** | 9.1 | **₹1.86 lakh** |
 
 ![Review budget](docs/review-budget.png)
 
-- **The fraud team is under-staffed.** Reviewing 512 alerts a day instead of 92 saves **₹7.21 lakh
-  more a month**, after paying for the extra analysts: each extra fraud stopped is worth far more
-  than a ₹50 review.
-- **A cheaper first step gets most of it.** The curve is flat near the top: 295 a day (7 analysts)
+- **It pays to review more.** Going from 92 to 382 alerts a day saves an estimated **₹5.53 lakh more
+  a month** after paying the extra analysts: each extra fraud stopped is worth far more than a ₹50 review.
+- **A cheaper first step gets most of it.** The curve is flat near the top: 285 a day (7 analysts)
   already gets 90% of the gain.
-- **The answer survives a much higher cost.** Even at ₹200 a review (4x the estimate), the best
-  budget is 111 a day, still above today's 92.
-- **The trade-off is false alarms:** at 512 a day only 9% of alerts are fraud. The nuisance to
-  genuine customers isn't priced in, which is what the 4x check is for.
+- **It depends on the review cost.** At ₹100 a review (2x the estimate) the best budget is still 289 a
+  day. At ₹200 (4x) it falls to 93, about where the team is today, so measure the real cost first.
+- **This is a best case.** The best budget was picked on the same month it was measured on, using the
+  answer key. At 382 a day only 11% of alerts are fraud, and the nuisance to genuine customers isn't priced in.
 
 ### Operations
 
 - UPI succeeds more often than cards: **91.1% vs 86.1%** of attempts. Many customers retry within
   a minute, which also inflates attempt counts.
 - The busiest day was **7 Nov (Choti Diwali): 8,869 attempts, 1.6x a typical day.**
-- Chargebacks only start arriving weeks after the first payments, so the model trains only on
-  payments old enough for their disputes to have come in.
+- Chargebacks arrive weeks after the payment, so the newest frauds in the training data still look
+  normal to the model, as they would in real life.
 
 ---
 
@@ -213,7 +216,7 @@ stopped. Working through alerts in order (rule alerts first, then the model's ri
 | **FULL OUTER JOIN**, one row per (transaction type, RRN) | Keeps lines only we have *and* lines only the bank has; a chargeback reuses its sale's RRN | LEFT JOIN, which loses the costliest break |
 | **PENDING** before MISSING | A payment due after the latest bank file isn't late yet; without this every morning raises false alarms | Flagging every unmatched line |
 | **Point-in-time fraud features** in one dbt model | Each feature uses only earlier payments, as a live check would; rules and model share one definition; a test proves no future data leaks in | Features computed separately per tool |
-| **Chargebacks as training labels**, time-based split | What a real company has; train on older months, test on the newest | Training on the answer key (leakage) |
+| **Chargebacks as training labels**, time-based split, labels cut off at the split | What a real company has on the day it trains; no dispute raised later can leak in | Training on the answer key, or on disputes that hadn't arrived yet (leakage) |
 | **Judge recon frequency by RBI's refund deadline** | The costliest break has a legal clock; running recon daily is what keeps every refund inside T+5 | Running recon weekly to save effort |
 | **Choose the alert budget by net ₹, not by precision** | Precision falls as you review more, but each extra fraud stopped is worth far more than a ₹50 review | Reviewing only what the rules raise |
 | **Compare rules and model at the same alert budget** | Fraud teams have fixed review capacity; precision at a fixed workload is the fair test | Accuracy, which a "nothing is fraud" model scores 99% on |
@@ -250,7 +253,7 @@ Anything that isn't published is marked as an assumption in `config/settings.yam
 
 ## Testing
 
-- **131 Python tests** (`make test`): generator, settlement maths, each recon break type, refunds and
+- **133 Python tests** (`make test`): generator, settlement maths, each recon break type, refunds and
   chargebacks, data-quality checks, a full end-to-end dbt build, reconciliation graded against the
   answer key, fraud features that provably ignore the future, model reproducibility, every dashboard
   page run headless, the whole Dagster pipeline, the RBI refund clock recounted in plain Python, and

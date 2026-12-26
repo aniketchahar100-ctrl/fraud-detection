@@ -9,8 +9,10 @@ reason FRAUD), weeks later, and only for some of it. So we train on exactly that
 noisy, late, incomplete labels. The answer key is used only to GRADE the result,
 in evaluate.py, never here.
 
-Time split: train on older payments (their disputes have had time to arrive),
-test on the most recent ones, like using a model on next month's payments.
+Time split: train on older payments, test on the most recent ones, like using a
+model on next month's payments. The LABELS are cut off at the same moment: a dispute
+raised after the test month begins is invisible to training, even when the payment
+itself is old. Using it would be look-ahead bias: learning from news not yet received.
 """
 
 from datetime import datetime, timezone
@@ -35,14 +37,20 @@ MIN_DISPUTES = 5          # fewer fraud disputes than this to learn from = don't
 
 
 def load_features(con) -> pd.DataFrame:
-    """Every payment's features, plus the label we'd have in real life: a fraud dispute."""
+    """Every payment's features, plus the day it was disputed as fraud (empty if it never was)."""
     return con.execute("""
-        SELECT f.*, c.txn_id IS NOT NULL AS disputed_as_fraud
+        SELECT f.*, c.chargeback_date AS fraud_disputed_on
         FROM int_payment_features f
         LEFT JOIN stg_chargebacks c ON c.txn_id = f.txn_id AND c.is_fraud_claim
         ORDER BY f.txn_id   -- a fixed row order: DuckDB works in parallel, and a different order
                             -- each run would train a slightly different model
     """).df()
+
+
+def labels_known_on(df: pd.DataFrame, day: pd.Timestamp) -> pd.Series:
+    """What we knew by the start of `day`: True if a fraud dispute had ALREADY been raised.
+    A recent fraud nobody has disputed yet counts as normal, exactly as it would in real life."""
+    return pd.to_datetime(df["fraud_disputed_on"]) < day
 
 
 def prepare(df: pd.DataFrame) -> pd.DataFrame:
@@ -90,13 +98,15 @@ def save_scores(con, df: pd.DataFrame, scores: np.ndarray, is_test: pd.Series) -
 
 
 def run(con) -> tuple[pd.DataFrame, pd.Timestamp]:
-    """Train on the older payments' dispute labels, score every payment, save the scores."""
+    """Train on the older payments, using only disputes raised before the test period starts;
+    score every payment, save the scores."""
     df = load_features(con)
     is_test, first_test_day = split_by_time(df)
+    df["disputed_as_fraud"] = labels_known_on(df, first_test_day)
     x, y = prepare(df), df["disputed_as_fraud"]
     if y[~is_test].sum() < MIN_DISPUTES:
-        raise PipelineError(f"only {int(y[~is_test].sum())} payments before {first_test_day.date()} were "
-                         f"disputed as fraud; need {MIN_DISPUTES}+ to learn from. Generate more days of data.")
+        raise PipelineError(f"only {int(y[~is_test].sum())} payments had been disputed as fraud "
+                         f"by {first_test_day.date()}; need {MIN_DISPUTES}+ to learn from. Generate more days of data.")
     model = train(x[~is_test], y[~is_test])
     save_scores(con, df, model.predict_proba(x)[:, 1], is_test)
     return df[~is_test], first_test_day

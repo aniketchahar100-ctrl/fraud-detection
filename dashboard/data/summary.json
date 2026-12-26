@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-26 03:56 UTC",
+  "generated_at": "2026-12-26 04:25 UTC",
   "first_day": "2026-09-21",
   "last_day": "2026-12-19",
   "payments": 517425,
@@ -18,7 +18,7 @@
     "fraud": {
       "first_test_day": "2026-11-20",
       "test_payments": 164762,
-      "model_pr_auc": 0.7217152070703723,
+      "model_pr_auc": 0.6855257019265723,
       "rules": {
         "alerts": 1946,
         "fraud": 1505,
@@ -38,33 +38,33 @@
       "model": {
         "alerts": 1946,
         "fraud": 1505,
-        "caught": 1093,
-        "precision": 0.5616649537512847,
-        "recall": 0.7262458471760798,
-        "value_recall": 0.5626467623161897,
-        "lookalikes_flagged": 116,
+        "caught": 1060,
+        "precision": 0.5447070914696814,
+        "recall": 0.7043189368770764,
+        "value_recall": 0.40001108440260774,
+        "lookalikes_flagged": 110,
         "lookalikes": 468,
         "recall_by_pattern": {
-          "burst": 0.823,
-          "impossible_travel": 0.958,
-          "new_device": 0.944,
-          "unusual_amount": 0.1
+          "burst": 0.806,
+          "impossible_travel": 0.986,
+          "new_device": 0.908,
+          "unusual_amount": 0.052
         }
       },
       "both": {
-        "alerts": 2765,
+        "alerts": 2774,
         "fraud": 1505,
-        "caught": 1141,
-        "precision": 0.41265822784810124,
-        "recall": 0.7581395348837209,
-        "value_recall": 0.7589345695610605,
-        "lookalikes_flagged": 126,
+        "caught": 1120,
+        "precision": 0.40374909877433307,
+        "recall": 0.7441860465116279,
+        "value_recall": 0.7549177165896657,
+        "lookalikes_flagged": 124,
         "lookalikes": 468,
         "recall_by_pattern": {
-          "burst": 0.823,
-          "impossible_travel": 0.993,
-          "new_device": 0.952,
-          "unusual_amount": 0.252
+          "burst": 0.806,
+          "impossible_travel": 1.0,
+          "new_device": 0.932,
+          "unusual_amount": 0.244
         }
       },
       "oracle": {
@@ -89,73 +89,73 @@
         "minutes_per_alert": 10,
         "hours_per_day": 7,
         "current": {
-          "alerts": 2765,
-          "alerts_per_day": 92.16666666666667,
-          "stopped_per_day": 172997.56666666668,
-          "review_cost_per_day": 4608.333333333333,
-          "net_per_day": 168389.23333333334,
-          "value_recall": 0.7589345695610605,
-          "precision": 0.41265822784810124,
-          "analysts": 2.1944444444444446
+          "alerts": 2774,
+          "alerts_per_day": 92.46666666666667,
+          "stopped_per_day": 172081.93333333332,
+          "review_cost_per_day": 4623.333333333333,
+          "net_per_day": 167458.6,
+          "value_recall": 0.7549177165896657,
+          "precision": 0.40374909877433307,
+          "analysts": 2.2015873015873018
         },
         "best": {
-          "alerts": 15375,
-          "alerts_per_day": 512.5,
-          "stopped_per_day": 218047.16666666666,
-          "review_cost_per_day": 25625.0,
-          "net_per_day": 192422.16666666666,
-          "value_recall": 0.9565656660190529,
-          "precision": 0.08832520325203252,
-          "analysts": 12.202380952380953
+          "alerts": 11468,
+          "alerts_per_day": 382.26666666666665,
+          "stopped_per_day": 204989.03333333333,
+          "review_cost_per_day": 19113.333333333332,
+          "net_per_day": 185875.7,
+          "value_recall": 0.8992800695129501,
+          "precision": 0.11222532263690269,
+          "analysts": 9.101587301587301
         },
         "sensitivity": [
           {
             "cost_per_alert": 25.0,
-            "alerts": 18594,
-            "alerts_per_day": 619.8,
-            "stopped_per_day": 221613.86666666667,
-            "review_cost_per_day": 15495.0,
-            "net_per_day": 206118.86666666667,
-            "value_recall": 0.9722126602595506,
-            "precision": 0.07427127030224803,
-            "analysts": 14.757142857142856,
-            "current_net_per_day": 170693.4
+            "alerts": 18873,
+            "alerts_per_day": 629.1,
+            "stopped_per_day": 212698.73333333334,
+            "review_cost_per_day": 15727.5,
+            "net_per_day": 196971.23333333334,
+            "value_recall": 0.9331022669211887,
+            "precision": 0.07100090075769618,
+            "analysts": 14.978571428571428,
+            "current_net_per_day": 169770.26666666666
           },
           {
             "cost_per_alert": 50.0,
-            "alerts": 15375,
-            "alerts_per_day": 512.5,
-            "stopped_per_day": 218047.16666666666,
-            "review_cost_per_day": 25625.0,
-            "net_per_day": 192422.16666666666,
-            "value_recall": 0.9565656660190529,
-            "precision": 0.08832520325203252,
-            "analysts": 12.202380952380953,
-            "current_net_per_day": 168389.23333333334
+            "alerts": 11468,
+            "alerts_per_day": 382.26666666666665,
+            "stopped_per_day": 204989.03333333333,
+            "review_cost_per_day": 19113.333333333332,
+            "net_per_day": 185875.7,
+            "value_recall": 0.8992800695129501,
+            "precision": 0.11222532263690269,
+            "analysts": 9.101587301587301,
+            "current_net_per_day": 167458.6
           },
           {
             "cost_per_alert": 100.0,
-            "alerts": 8927,
-            "alerts_per_day": 297.56666666666666,
-            "stopped_per_day": 205922.13333333333,
-            "review_cost_per_day": 29756.666666666668,
-            "net_per_day": 176165.46666666667,
-            "value_recall": 0.9033735481699183,
-            "precision": 0.14495351181807997,
-            "analysts": 7.084920634920635,
-            "current_net_per_day": 163780.9
+            "alerts": 8670,
+            "alerts_per_day": 289.0,
+            "stopped_per_day": 199916.5,
+            "review_cost_per_day": 28900.0,
+            "net_per_day": 171016.5,
+            "value_recall": 0.8770270345362493,
+            "precision": 0.14417531718569782,
+            "analysts": 6.8809523809523805,
+            "current_net_per_day": 162835.26666666666
           },
           {
             "cost_per_alert": 200.0,
-            "alerts": 3335,
-            "alerts_per_day": 111.16666666666667,
-            "stopped_per_day": 178227.4,
-            "review_cost_per_day": 22233.333333333332,
-            "net_per_day": 155994.06666666668,
-            "value_recall": 0.7818776744045935,
-            "precision": 0.35262368815592204,
-            "analysts": 2.6468253968253967,
-            "current_net_per_day": 154564.23333333334
+            "alerts": 2790,
+            "alerts_per_day": 93.0,
+            "stopped_per_day": 172769.46666666667,
+            "review_cost_per_day": 18600.0,
+            "net_per_day": 154169.46666666667,
+            "value_recall": 0.757933902449653,
+            "precision": 0.4025089605734767,
+            "analysts": 2.2142857142857144,
+            "current_net_per_day": 153588.6
           }
         ]
       }

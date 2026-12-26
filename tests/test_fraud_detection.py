@@ -13,6 +13,7 @@ from payments_sim.config import PipelineError
 from payments_sim.evaluate import grade_alerts, top_k
 from payments_sim.fraud_model import (
     FEATURES,
+    labels_known_on,
     load_features,
     prepare,
     run,
@@ -93,7 +94,8 @@ def test_velocity_rule_catches_bursts(built):
 
 # ---------------------------------------------------------------- model
 def test_model_never_sees_the_answer_or_the_outcome():
-    leaky = {"txn_id", "customer_id", "is_success", "status", "disputed_as_fraud", "label", "pattern"}
+    leaky = {"txn_id", "customer_id", "is_success", "status", "disputed_as_fraud", "fraud_disputed_on",
+             "label", "pattern"}
     assert not leaky & set(FEATURES)
 
 
@@ -103,6 +105,23 @@ def test_time_split_trains_on_the_past_only(built):
     assert (pd.to_datetime(f.loc[~is_test, "payment_date"]) < first_test_day).all()
     assert (pd.to_datetime(f.loc[is_test, "payment_date"]) >= first_test_day).all()
     assert is_test.any() and (~is_test).any()
+
+
+def test_model_never_learns_from_disputes_raised_later(built):
+    """Look-ahead bias in the LABELS: an old payment disputed only after the test period
+    began must not be a fraud label in training. (An earlier version got this wrong.)"""
+    trained_on, first_test_day = run(built["con"])
+    raised = pd.to_datetime(trained_on["fraud_disputed_on"])
+    learned = trained_on["disputed_as_fraud"]
+    assert learned.any() and (raised[learned] < first_test_day).all()
+    too_late = raised >= first_test_day
+    assert too_late.any(), "the test data should contain late disputes, or this proves nothing"
+    assert not learned[too_late].any()
+
+
+def test_labels_known_on_a_day():
+    f = pd.DataFrame({"fraud_disputed_on": pd.to_datetime(["2026-11-19", "2026-11-20", None])})
+    assert labels_known_on(f, pd.Timestamp("2026-11-20")).tolist() == [True, False, False]
 
 
 def test_model_refuses_to_train_without_enough_disputes(truncated):
